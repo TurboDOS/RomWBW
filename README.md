@@ -84,6 +84,10 @@ tty = /dev/ttyUSB0 115200
 * **CONWBW** now dispatches (DELAY 0) while it waits for a key. Before
   this change it spun inside the driver, which stopped every poll routine,
   including the network one, while the prompt waited for input.
+* RTCNUL stays in the system for its other routines. It also calls DLYTIC
+  once every 256 dispatches as a stand-in tick, so DELAY runs about 1%
+  short when TIKWBW is present. Nothing in these drivers depends on DELAY
+  being exact.
 * **NITWBW** calls TIKNIT. In a system without TIKWBW, such as WBWSGL, GEN
   resolves the call to a dummy routine that does nothing.
 
