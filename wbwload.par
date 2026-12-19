@@ -1,6 +1,10 @@
 ;
-; WBWLOAD TurboDOS 1.43 OSLOAD
+; WBWLOAD TurboDOS 1.43 OSLOAD.COM 
+; this is loaded by the bootsector loader or 
+; from the command line to reload
 ;
-DSKAST = 00,DSKDRA
-LOADFN = 0,"OSMASTER","SYS"
-MEMTOP = (0)
+; rebuild using:  GEN WBWLOAD.COM 
+;
+DSKAST = 00,DSKDRA,01,DSKDRA,02,DSKDRA,03,DSKDRA	; RomWBW disk units 0-3 to search for OSMASTER.SYS
+LOADFN = 0,"OSMASTER","SYS"		; OS Image to Load 
+MEMTOP = (0)					; Do not test memory

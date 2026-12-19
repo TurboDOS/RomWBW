@@ -2,6 +2,9 @@
 ;	TURBODOS 1.43 FOR ROMWBW SBC SINGLE USER
 ;==========================================================================
 ;
+; rebuild using: GEN WBWSGL.SYS ;K8000 UF8D0 
+; copy to OSMASTER.SYS or whatever OSLOAD is looking for
+;
 SRHDRV = 0FF		; SEARCH SYSTEM DISK FOR COMMAND FILES
 ATNCHR = 01E		; MAKE ATTENTION CTRL-SHIFT-6 ^^
 CLPCHR = 03E		; COMMAND PROMPT ">"
@@ -14,10 +17,11 @@ CLPCHR = 03E		; COMMAND PROMPT ">"
 DSKAST = 00,DSKDRA,01,DSKDRA,02,DSKDRA,03,DSKDRA,04,DSKDRA
 ;
 MEMRES = (0400)
+;Really no sense in bigger buffers since RomWBW and devices buffer for us 
+NMBUFS = 2		; NUMBER OF BUFFERS	
+BUFSIZ = 2		; DEFAULT BUFFER SIZE (512 BYTE BUFFERS) -- Do not change 
 ;
-NMBUFS = 2		; NUMBER OF BUFFERS
-BUFSIZ = 2		; DEFAULT BUFFER SIZE (1024 BYTE BUFFERS)
-AUTUSR = 080		; PRIVILEDGED USER LOGON
+AUTUSR = 080		; Autologon PRIVILEDGED USER 
 ;
 ;==================================================
 ;	Turbo DOS 1.43 Patches for Z-80

@@ -2,6 +2,9 @@
 ;	TURBODOS 1.43 FOR ROMWBW SBC WITH TDFSD
 ;==========================================================================
 ;
+; rebuild using: GEN WBWNET.SYS ;UF8D0
+; copy to OSMASTER.SYS or whatever OSLOAD is looking for
+;
 SRHDRV = 0FF		; SEARCH SYSTEM DISK FOR COMMAND FILES
 ATNCHR = 01E		; MAKE ATTENTION CTRL-SHIFT-6 ^^
 CLPCHR = 03E		; COMMAND PROMPT ">"

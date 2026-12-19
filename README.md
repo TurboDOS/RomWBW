@@ -22,6 +22,7 @@ calls, so one set of modules works on every RomWBW board.
 | `wbwsgl.gen/.par` | Single-user system, local disks only |
 | `wbwnet.gen/.par` | Network master: local disks plus the drives of tdfsd |
 | `docs/sc126-w5500.md` | Plan for phase 2: a W5500 Ethernet module on the SC126 |
+| `docs/simh-test.md`, `docs/simh/` | Running WBWNET against tdfsd in SIMH AltairZ80 |
 
 The modules are assembled with Microsoft M80 and linked with the TurboDOS
 GEN command, for example:
@@ -29,8 +30,13 @@ GEN command, for example:
 ```
 M80 =CKTWBW
 M80 =TIKWBW
-GEN WBWNET
+GEN WBWLOAD.COM
+GEN WBWNET.SYS ;UF8D0
 ```
+
+`;UF8D0` keeps the system below F8D0. DSKWBW uses F8ED-FAEC as its sector
+buffer and the HBIOS proxy sits at FE00. WBWNET has no bank manager, so it
+is built without `;K`. Copy the .SYS file to OSMASTER.SYS for OSLOAD.
 
 ## Using tdfsd drives (WBWNET)
 
@@ -63,6 +69,7 @@ these in `wbwnet.par`:
 | `CKTCFG` | (3983) | HBIOS line setting sent with CIOINIT at start-up: 115200 baud, 8N1, DTR and RTS. (0000) leaves the unit as RomWBW set it up |
 | `PEERAD` | (0101) | Network address of tdfsd |
 | `HELNOD` | (0100) | Our own address, the same as in CKTAST |
+| `RXSPIN` | 20 | Status checks CKTWBW makes for the next byte of a frame before it gives up the poll. This only matters for a polled UART without a FIFO |
 
 The board needs a running HBIOS system timer (50 Hz), which CKTWBW and
 TIKWBW use for timing. RomWBW starts it on most boards. You can check it
@@ -88,8 +95,33 @@ tty = /dev/ttyUSB0 115200
   once every 256 dispatches as a stand-in tick, so DELAY runs about 1%
   short when TIKWBW is present. Nothing in these drivers depends on DELAY
   being exact.
+* **CONWBW** and **DEBUGWBW** write to HBIOS unit 80H, which is the current
+  console, instead of unit 0. Unit 0 can be the link. CONWBW's unit is
+  the patch point `CONUNT`.
 * **NITWBW** calls TIKNIT. In a system without TIKWBW, such as WBWSGL, GEN
   resolves the call to a dummy routine that does nothing.
+
+## Disks (DSKWBW)
+
+The drive byte in DSKAST is the HBIOS disk unit in the low nibble and, for a
+hard disk, the slice in the high nibble. For example, `02,DSKDRA` is unit 2
+slice 0, and `12,DSKDRA` is unit 2 slice 1. DSKWBW works with current HBIOS
+(3.5 and later):
+
+* hd1k disks (1024 directory entries, slices inside a type 2E partition)
+  and hd512 disks (512 entries, slices from LBA 0). HBIOS EXT_SLICE finds
+  where each slice starts. On a ROM without EXT_SLICE, DSKWBW falls back to
+  hd512 slices from LBA 0.
+* The ROM and RAM disk sizes come from HBIOS (DIOCAP).
+* Reads and writes of several sectors work, which FASLOD uses.
+* Writes to the ROM disk are ignored, whatever unit it is.
+
+This was tested in SIMH: files TurboDOS wrote to hd1k and hd512 slices
+pass `fsck.cpm`.
+
+## Testing in SIMH
+
+See [docs/simh-test.md](docs/simh-test.md).
 
 ## Phase 2: SC126 with a W5500
 

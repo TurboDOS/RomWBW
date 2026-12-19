@@ -13,6 +13,8 @@
 ;12/26/20 jrl	Created CONWBW 
 ;12/19/26 jrl	CONIN dispatches while it waits, so the network poll runs
 ;		CONSTAT1/2 renamed: M80 keeps only 6 characters of a name
+;		Use the HBIOS console unit (CONUNT, default 80H = current
+;		console) instead of unit 0, which may be the tdfsd link
 ;
 ;
 	.Z80				; for Zilog Mnuemonics
@@ -23,6 +25,7 @@
 	NAME	('CONWBW')		; module ID
 	DSEG
 CHARSTORE:	DB	0FFH
+CONUNT::	DB	80H		; HBIOS character unit, 80H = current console
 ;
 ;
 	CSEG			;Locate in prog area
@@ -47,10 +50,14 @@ CONDR@::
 ;CONSOLE STATUS
 ;
 CONSTAT:
-	LD	BC,0200H	; ROMWBW -- CIOIST
+	LD	A,(CONUNT)
+	LD	C,A
+	LD	B,02H		; ROMWBW -- CIOIST
 	CALL 0FFF0H
-	CP	0		
+	OR	A		; >0: chars waiting, <0: error
+	JP	M,CSTAT0
 	JP 	NZ,CSTAT1
+CSTAT0:
 	LD	A,(CHARSTORE)	; SEE IF CHARACTER STORED AWAY ALREADY
 	CP	0FFH
 	JP 	NZ,CSTAT2		; CHAR STORED
@@ -58,7 +65,9 @@ CONSTAT:
 	RET
 	
 CSTAT1:
-	LD	BC,00			; CIOIN
+	LD	A,(CONUNT)
+	LD	C,A
+	LD	B,00H		; CIOIN
 	CALL 0FFF0H
 	LD	A,E
 	LD 	(CHARSTORE),A 	; STORE CHAR
@@ -87,7 +96,9 @@ CONIN1:
 ;
 CONOUT:
 	LD	E,C			; move output char in E
-	LD	BC,0100H
+	LD	A,(CONUNT)
+	LD	C,A
+	LD	B,01H		; CIOOUT
 	CALL 0FFF0H
 	RET
 	

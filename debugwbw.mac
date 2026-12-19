@@ -13,6 +13,7 @@
 ; Edit History:
 ;
 ;12/27/20 jrl@lodden.com	Created DEBUGWBW based on Lodden Services 1985 TurboDOS debug code
+;12/19/26 jrl	Write to the HBIOS current console (unit 80H), not unit 0
 ;
 ;
 	.Z80				; for Zilog Mnuemonics
@@ -107,7 +108,7 @@ DEBUGL::
 ;
 ;
 DEBUGO::
-	LD	BC,0100H		; CIOOUT
+	LD	BC,0180H		; CIOOUT to the current console
 	LD	E,A
 	CALL 0FFF0H
 	RET

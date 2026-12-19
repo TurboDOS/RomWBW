@@ -71,12 +71,13 @@ THELLO	EQU	50			; ticks between HELLOs until answered
 TPEER	EQU	150			; ticks a sender waits for the peer (3 s)
 MAXRX	EQU	196			; largest unstuffed frame
 MAXMSG	EQU	184			; largest TurboDOS message
-RXPOLL	EQU	64			; most bytes taken per poll
+RXPOLL	EQU	250			; most bytes taken per poll
 ;
 	DSEG
 ;
 CKTUNT::DB	1			; patch: HBIOS character unit
 CKTCFG::DW	3983H			; patch: line config, 0 = leave
+RXSPIN::DB	20			; patch: status checks for the next byte of a burst
 PEERAD::DW	0101H			; patch: address of tdfsd
 ;
 HELPL:	DB	2,0			; HELLO payload: version 2, flags 0
@@ -95,6 +96,7 @@ RESC:	DB	0			; 0FFH = last byte was ESC
 ROVF:	DB	0			; 0FFH = frame too long
 RLEN:	DB	0			; bytes in RBUF
 RXCNT:	DB	0			; bytes left for this poll
+RXSPN:	DB	0			; status checks left before the poll ends
 RBUF:	DS	MAXRX+4			; frame being received (unstuffed)
 SLOTF:	DB	0			; 0FFH = SLOT holds a message
 SLOT:	DS	MAXRX			; message for the circuit process
@@ -354,14 +356,22 @@ POLL:	PUSH	BC
 	PUSH	HL
 	LD	A,RXPOLL
 	LD	(RXCNT),A
+	XOR	A			; no burst yet
+	LD	(RXSPN),A
 PL.ST:	LD	B,CIOIST		; bytes waiting?
 	LD	A,(CKTUNT)
 	LD	C,A
 	CALL	HBIOS
 	OR	A
-	JR	Z,PL.T
 	JP	M,PL.T			; HBIOS error
-	LD	B,A
+	JR	NZ,PL.GO
+	LD	HL,RXSPN		; none: while a burst is arriving, wait a
+	LD	A,(HL)			; little for its next byte, as a polled
+	OR	A			; UART without a FIFO holds just one, and
+	JR	Z,PL.T			; the next poll may be a tick away
+	DEC	(HL)
+	JR	PL.ST
+PL.GO:	LD	B,A
 PL.RL:	PUSH	BC
 	LD	B,CIOIN
 	LD	A,(CKTUNT)
@@ -369,6 +379,8 @@ PL.RL:	PUSH	BC
 	CALL	HBIOS
 	LD	A,E
 	CALL	RXBYTE
+	LD	A,(RXSPIN)
+	LD	(RXSPN),A
 	POP	BC
 	LD	HL,RXCNT
 	DEC	(HL)

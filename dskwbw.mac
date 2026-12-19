@@ -1,22 +1,37 @@
 	TITLE	TurboDOS Disk Driver for RomWBW
-	SUBTTL	(c)2020 Lodden Services, LLC.
+	SUBTTL	(c)2020-2026 Lodden Services, LLC.
 ;
 ;	DSKWBW.MAC
-;	(c)2020 Lodden Services, LLC
+;	(c)2020-2026 Lodden Services, LLC
 ;	Disk Driver for access RomWBW HBIOS Disk Driver Functions
 ;
 ;
-; Version date: 12/26/20
+; Version date: 12/19/26
 ;
 ; Edit History:
 ;
 ;12/26/20 jrl@lodden.com	Created DSKWBW
 ;12/31/20 jrl@lodden.com    handle LBA for IDE like interfaces
+;01/09/20 jrl@lodden.com   start clean up for first release
+;12/19/26 jrl	Current HBIOS (3.5+): hd1k slices in an MBR partition
+;		found with EXT_SLICE (hd512 slices from LBA 0 when the
+;		ROM has no EXT_SLICE), any slice 0-15, ROM/RAM disk size
+;		from DIOCAP, multi-sector reads and writes, no write to
+;		the ROM disk whatever its unit number
 ;
+; Drive byte in DSKAST: low nibble = HBIOS disk unit, high nibble =
+; slice on a hard disk unit.  For example 02,DSKDRA is unit 2 slice 0
+; and 12,DSKDRA is unit 2 slice 1.
+;
+; Hard disk layouts (see RomWBW Disk Catalog / CBIOS DPB_HD, DPB_HDNEW):
+;   hd512: 16640 sector slices from LBA 0, 128K system area,
+;	   512 directory entries, 4K blocks
+;   hd1k:  16384 sector slices in a type 2E partition, 16K system
+;	   area, 1024 directory entries, 4K blocks
 ;
 	.Z80				; for Zilog Mnuemonics
 ;
-	
+
 	INCLUDE	DREQUATE		; common driver equivalences
 ;
 ;
@@ -25,93 +40,93 @@ FALSE 	EQU		NOT TRUE
 ;
 DEBUG 	EQU FALSE
 ;
+HBIOS	EQU	0FFF0H		; HBIOS entry
+HBBUF	EQU	0F8EDH		; 512 byte bounce buffer in common memory
+				; (TurboDOS is built with ;UF8D0)
+MIDROM	EQU	1		; HBIOS media ids
+MIDRAM	EQU	2
+MIDHD	EQU	4
+MIDH1K	EQU	10		; MID_HDNEW, hd1k (from EXT_SLICE only)
+ERANGE	EQU	0FAH		; ERR_RANGE (-6): slice does not fit
+SPS512	EQU	4100H		; sectors per hd512 slice
+H1KSYS	EQU	32		; hd1k system area, sectors
+NSLC	EQU	8		; slice offset cache entries
+;
 	NAME	('DSKWBW')		; module ID
-	
+
 	DSEG				; locate in data area
-	
+
 DMXSPH:					; mutual exclusion semaphore
 	DW	1			; semaphore count
 	DW	$			; semaphore P/D head
 	DW	$-2
-RETSP:	
+RETSP:
 	DW	0			; error return stack pointer
-;
-LBA:
-TRACK:	DB	0
-SECTOR: DB	0
 HBNK:	DB	0		; HBIOS bank
 UBNK: 	DB	0		; user bank
+XFRDMA:	DW	0		; next DMA address of a transfer
+XFRCNT:	DW	0		; sectors left in a transfer
+SLCNO:	DB	0		; slice being looked up
+SLCLBA:	DW	0,0		; LBA offset being stored
+SLCNXT:	DB	0		; next cache entry to replace
+SLCTAB:	DS	NSLC*5		; cache: drive byte (0FFH=free), LBA offset
 ;
+; DST for both hard disk formats.  The slice offset (and the hd1k
+; system area) is added to the LBA, so every slice starts at track 0.
 ;
-;
-DSTHD:		; 8MB Hard Disk Slice 0
+DSTHD:		; 8MB hd512 slice
 	DB	5			; BLOCK SIZE  4k
 	DW	2047		; number of 4k blocks on disk
-	DB	4			; NUMBER OF DIRECTORY BLOCKS
-	DB 	2			; sector size 512 bytes 
+	DB	4			; NUMBER OF DIRECTORY BLOCKS (512 entries)
+	DB 	2			; sector size 512 bytes
 	DW	256			; sectors per track
-	DW	1+65		; tracks per disk
-	DW	1			; reserved tracks 
-DSTHD1:		; 8MB Hard Disk Slice 1
+	DW	1+64		; tracks per disk
+	DW	1			; reserved tracks (128K system area)
+DSTH1K:		; 8MB hd1k slice, LBA offset includes the 16K system area
 	DB	5			; BLOCK SIZE  4k
-	DW	2047		; number of 4k blocks on disk
-	DB	4			; NUMBER OF DIRECTORY BLOCKS
-	DB 	2			; sector size 512 bytes 
+	DW	2044		; number of 4k blocks on disk
+	DB	8			; NUMBER OF DIRECTORY BLOCKS (1024 entries)
+	DB 	2			; sector size 512 bytes
 	DW	256			; sectors per track
-	DW	1+(65*2)		; tracks per disk
-	DW	1+(65*1)			; reserved tracks 
-DSTHD2:		; 8MB Hard Disk Slice 2
-	DB	5			; BLOCK SIZE  4k
-	DW	2047		; number of 4k blocks on disk
-	DB	4			; NUMBER OF DIRECTORY BLOCKS
-	DB 	2			; sector size 512 bytes 
-	DW	256			; sectors per track
-	DW	1+(65*3)		; tracks per disk
-	DW	1+(65*2)			; reserved tracks 
-DSTHD3:		; 8MB Hard Disk Slice 3
-	DB	5			; BLOCK SIZE  4k
-	DW	2047		; number of 4k blocks on disk
-	DB	4			; NUMBER OF DIRECTORY BLOCKS
-	DB 	2			; sector size 512 bytes 
-	DW	256			; sectors per track
-	DW	1+(65*4)		; tracks per disk
-	DW	1+(65*3)			; reserved tracks 
-;
-;
-DSTROM:  ; RomWBW 512k ROM (128KB reserved,  384 ROM Disk)
+	DW	64			; tracks per disk
+	DW	0			; reserved tracks
+DSTROM:  ; RomWBW ROM Disk, size set from DIOCAP
 	DB	4			; 2K BLOCK SIZE
 	DW	192			; number of 2k blocks
-	DB	4			;  
+	DB	4			; 256 directory entries
 	DB	2			; sector size 512 bytes
 	DW	1			; SECTOR/TRACK
-	DW	768			; TRACK 
+	DW	768			; TRACK
 	DW	0			; res tracks
-;
-DSTRAM:	; RomWBW RAM Disk --hardcoded to 384K Ram Disk -- **TODO in INIT figure out memsize
-	DB	44			; 2K BLOCK SIZE
+DSTRAM:	; RomWBW RAM Disk, size set from DIOCAP
+	DB	4			; 2K BLOCK SIZE
 	DW	192			; number of 2k blocks
-	DB	4			;  
+	DB	4			; 256 directory entries
 	DB	2			; sector size 512 bytes
 	DW	1			; SECTOR/TRACK
-	DW	768			; TRACK 
+	DW	768			; TRACK
 	DW	0			; res tracks
 
 	COMMON	/?INIT?/		; locate in INIT segment
-;
 DSKIN@::
-	LD	BC,0F8F2H				; HBIOS SYSINFO / BNK INFO
-	CALL 0FFF0H				;
+	LD	BC,0F8F2H		; HBIOS SYSGET BNKINFO
+	CALL	HBIOS
 	LD 	A,E
-	LD	(UBNK),A			; Store User Bank #
+	LD	(UBNK),A		; Store User Bank #
 	LD	A,D
-	LD	(HBNK),AF
+	LD	(HBNK),A
 	;
-	XOR	A	
+	LD	HL,SLCTAB		; empty the slice cache
+	LD	B,NSLC*5
+DI.CLR:	LD	(HL),0FFH
+	INC	HL
+	DJNZ	DI.CLR
+	XOR	A
 	RET
-	
-	
+
+
 	CSEG
-	
+
 
 DSKDR@::
 	LD		HL,DMXSPH		; get mutual exclusion semaphore
@@ -122,10 +137,10 @@ DSKDR@::
 	CALL	SIGNAL##		; segnal process as ready
 	POP		AF				; restore return code
 	RET						; done
-	
-.DSK:	
+
+.DSK:
 	LD	(RETSP),SP		; save error return stack pointer
-	LD	A,(IX+PDRFCN)		; get function number	
+	LD	A,(IX+PDRFCN)		; get function number
 	OR	A			; function number=0?
 	JR	Z,RDDSK			; if so, continue
 	DEC	A			; function number=1?
@@ -138,103 +153,97 @@ DSKDR@::
 	JP	Z,FMTDSK		; if so, continue
 	RET
 ;
-; READ DISK 
+; Read PDRSC sectors.  HBIOS reads one sector at a time into the
+; bounce buffer, which is copied to the DMA address.
 ;
 RDDSK:
-	CALL RWCOMM
-	LD	B,13H		; DIOREAD
-	LD	A,(IX+PDRDRV)	; DRIVE 
-	AND 0FH
-	LD	C,A
-	LD	A,(IX+PDRSC)
-	LD 	E,A 
-	; 
-	LD	HL,0F8EDH
-;
-	;
-;LD	A,(IX+PDRDMA)
-;	LD	L,A
-;	LD	A,(IX+PDRDMA+1)
-;	LD	H,A
-;
-	LD	A,(UBNK)		; set bank
-	LD	D,A
-		;
-	CALL 0FFF0H
+	CALL	RWCOMM			; seek, set XFRDMA and XFRCNT
+RD.NXT:	LD	A,(XFRCNT)		; done?
+	LD	HL,XFRCNT+1
+	OR	(HL)
+	RET	Z			; yes, A=0
+	CALL	DIOSET			; B,C,D,E,HL for one sector
+	LD	B,13H			; DIOREAD
+	CALL	HBIOS
 	OR 	A
 	JP	NZ,FATAL
 	;
-	LD	HL,0F8EDH
-	LD	A,(IX+PDRDMA)
-	LD	E,A
-	LD	A,(IX+PDRDMA+1)
-	LD  D,A
+	LD	HL,HBBUF
+	LD	DE,(XFRDMA)
 	LD	BC,512
 	LDIR
-	;
-	XOR A
-	RET
-	
+	LD	(XFRDMA),DE
+	CALL	DECCNT
+	JR	RD.NXT
 ;
-; WRITE DISK 	
+; Write PDRSC sectors.  Writes to the ROM disk are ignored.
 ;
 WRDSK:
-	LD	A,(IX+PDRDRV)	; DRIVE 
+	LD	A,(IX+PDRDRV)		; DRIVE
 	AND	0FH
-	CP	2	
-	JR	Z,WRT0	
-	CP	0
-	JR	Z,WRT0
-	CP	1
+	LD	C,A
+	LD	B,18H			; DIOMEDIA
+	LD	E,0
+	CALL	HBIOS
+	OR	A
 	JP	NZ,FATAL
-	XOR	A			; If to disk 1 ROM drive say ok
+	LD	A,E
+	CP	MIDROM			; ROM disk: say ok
+	JR	NZ,WR.GO
+	XOR	A
 	RET
-;
-
-WRT0:
+WR.GO:
 	IF DEBUG
 	CALL DEBUGM##
 	DC "IN WRT"
 	ENDIF
-
 	;
-	CALL RWCOMM
-	;
-	LD	DE,0F8EDH
-	LD	A,(IX+PDRDMA)
-	LD	L,A
-	LD	A,(IX+PDRDMA+1)
-	LD  H,A
+	CALL	RWCOMM			; seek, set XFRDMA and XFRCNT
+WR.NXT:	LD	A,(XFRCNT)		; done?
+	LD	HL,XFRCNT+1
+	OR	(HL)
+	RET	Z			; yes, A=0
+	LD	HL,(XFRDMA)
+	LD	DE,HBBUF
 	LD	BC,512
 	LDIR
-	;
-	LD	HL,0F8EDH
-	LD	B,14H		; DIOWRITE
-	LD	A,(IX+PDRDRV)	; DRIVE 
+	LD	(XFRDMA),HL
+	CALL	DIOSET			; B,C,D,E,HL for one sector
+	LD	B,14H			; DIOWRITE
+	CALL	HBIOS
+	OR	A
+	JP	NZ,FATAL
+	CALL	DECCNT
+	JR	WR.NXT
+;
+; C = unit, E = 1 sector, D = user bank, HL = bounce buffer
+;
+DIOSET:	LD	A,(IX+PDRDRV)
 	AND	0FH
 	LD	C,A
-	LD	A,(IX+PDRSC)
-	LD 	E,A 
-	LD	A,(UBNK)		; set bank
+	LD	E,1
+	LD	A,(UBNK)
 	LD	D,A
-	CALL 0FFF0H
-	OR	A
-	RET Z
-	JP	FATAL
-	
+	LD	HL,HBBUF
+	RET
+;
+DECCNT:	LD	HL,(XFRCNT)
+	DEC	HL
+	LD	(XFRCNT),HL
+	RET
 ;
 ; DISK READY
+;
 RETRDY:
 	LD	A,(IX+PDRDRV)	; get drive
 	AND 0FH
 	LD	C,A
 	LD	B,10H			; DIOSTATUS
-	CALL 0FFF0H
+	CALL	HBIOS
 	OR	A 		; no error
 	JR	NZ,.NTRDY		;
 	LD	A,0FFH
 	RET
-;
 .NTRDY:
 	IF  DEBUG
 	CALL DEBUGM##
@@ -247,11 +256,10 @@ RETRDY:
 	CALL DEBUGM##
 	DB	13,10+80H
 	ENDIF
-	
-	;	
+
+	;
 	XOR 	A	; SET ERROR
 	RET
-;
 FMTDSK:
 	JP FATAL
 ;
@@ -263,15 +271,15 @@ RETDST:
 	LD 	C,A
 	LD	B,18H			; DIOMEDIA
 	LD	E,0
-	CALL 0FFF0H
+	CALL	HBIOS
 	OR	A
 	JP	NZ,DSTERR
-	LD  A,E				; MEDIA ID 
-	CP	4				; HARD DISK?
+	LD  A,E				; MEDIA ID
+	CP	MIDHD			; HARD DISK?
 	JP	Z,.DSTHD
-	CP	1
+	CP	MIDROM
 	JP	Z,.DSTROM
-	CP	2
+	CP	MIDRAM
 	JP	Z,.DSTRAM
 
 	IF DEBUG
@@ -296,7 +304,6 @@ RETDST:
 	;
 	XOR A
 	RET
-;
 
 DSTERR:
 	IF DEBUG
@@ -311,44 +318,17 @@ DSTERR:
 	CALL DEBUGM##
 	DB	13,10+80H
 	ENDIF
-	;	
-	LD	A,0
+	;
+	XOR	A
 	RET
-	
+
 
 .DSTHD:
+	CALL	SLCOFF			; C = format, DEHL = LBA offset
+	JR	NC,.HDOK
 	IF DEBUG
 	CALL DEBUGM##
-	DB	13,10
-	DC	"DSKWBW: RETDST HD DRV="
-	LD	A,(IX+PDRDRV)
-	LD	H,0
-	LD	L,A 
-	CALL DEBUGH##
-	CALL DEBUGM##
-	DB 13,10+80H
-	ENDIF
-	;
-	;
-	LD A,(IX+PDRDRV)
-	RRA
-	RRA
-	RRA
-	RRA
-	AND 0FH
-	
-	CP	0
-	JR	Z,.HD0
-	CP	1
-	JR	Z,.HD1
-	CP	2
-	JR	Z,.HD2
-	CP	3
-	JR	Z,.HD3
-	
-	IF DEBUG
-	CALL DEBUGM##
-	DB	13,10,"DSKWBW: HD SLICE OUT OF RANGE"
+	DB	13,10,"DSKWBW: HD SLICE NOT ON DISK"
 	DC 	" DRV="
 	LD	A,(IX+PDRDRV)
 	LD	L,A
@@ -357,79 +337,102 @@ DSTERR:
 	CALL DEBUGD##
 	CALL DEBUGM##
 	DB	13,10+80H
-	ENDIF 
-	;
-	XOR A		; FAIL
+	ENDIF
+	XOR	A			; FAIL
 	RET
-	
-	
-.HD0:	
+.HDOK:	CALL	SLCPUT			; remember the offset
 	LD	HL,DSTHD
-	JR	.DSTX
-.HD1:
-	LD	HL,DSTHD1
-	JR	.DSTX
-.HD2:
-	LD	HL,DSTHD2
-	JR	.DSTX
-.HD3:
-	LD	HL,DSTHD3
+	LD	A,C
+	CP	MIDH1K
+	JR	NZ,.DSTX
+	LD	HL,DSTH1K
 	JR	.DSTX
 
 .DSTROM:
-	IF DEBUG
-	CALL DEBUGM##
-	DB	13,10 
-	DC 	"DSKWBW: RETDST ROM DRV="
-	LD	A,(IX+PDRDRV)
-	LD	H,0
-	LD	L,A 
-	CALL DEBUGD##
-	CALL DEBUGM##
-	DB 13,10+80H
-	ENDIF
-	;
 	LD	HL,DSTROM
-	JR	.DSTX
+	JR	.DSTMD
 .DSTRAM:
 	LD	HL,DSTRAM
+.DSTMD:	PUSH	HL			; size the disk from DIOCAP
+	LD	A,(IX+PDRDRV)
+	AND	0FH
+	LD	C,A
+	LD	B,1AH			; DIOCAP: DEHL = sectors
+	CALL	HBIOS
+	OR	A
+	JR	NZ,.MDX			; keep the default size
+	EX	DE,HL			; DE = sectors (MD disks are < 32MB)
+	POP	HL
+	PUSH	HL
+	PUSH	HL
+	LD	BC,7			; TRKDSK = sectors (1 sector/track)
+	ADD	HL,BC
+	LD	(HL),E
+	INC	HL
+	LD	(HL),D
+	SRL	D			; NMBLKS = sectors / 4 (2K blocks)
+	RR	E
+	SRL	D
+	RR	E
+	POP	HL
+	INC	HL
+	LD	(HL),E
+	INC	HL
+	LD	(HL),D
+.MDX:	POP	HL
 .DSTX:
 	LD	A,0FFH
 	LD	(IX+PDRDST),L
 	LD	(IX+PDRDST+1),H
 	RET
-	
-	
-RWCOMM:	
 ;
-	LD	A,(IX+SECTRK)		; handle HD LBA layout in TRK & SEC
+; Seek to the first sector of the request; set XFRDMA and XFRCNT.
+; ROM/RAM disks have 1 sector per track (LBA = track); hard disks
+; have 256 sectors per track (LBA = slice offset + track*256 + sector).
+;
+RWCOMM:
+	LD	L,(IX+PDRDMA)
+	LD	H,(IX+PDRDMA+1)
+	LD	(XFRDMA),HL
+	LD	L,(IX+PDRSC)
+	LD	H,(IX+PDRSC+1)
+	LD	(XFRCNT),HL
+	;
+	LD	A,(IX+SECTRK)		; copy of the DST in the PDR
 	OR	A
-	JP	Z,RWHD
+	JR	Z,RWHD
 	;
-	LD	A,(IX+PDRTRK)		; TRACK HAS LBA 
+	LD	L,(IX+PDRTRK)		; TRACK HAS LBA
+	LD	H,(IX+PDRTRK+1)
+	LD	DE,0
+	JR	RW1
+RWHD:
+	CALL	GETSLC			; DEHL = slice offset
+	JP	C,FATAL
+	LD	A,L			; + sector
+	ADD	A,(IX+PDRSEC)
 	LD	L,A
-	LD	A,(IX+PDRTRK+1)
+	LD	A,H			; + track * 256
+	ADC	A,(IX+PDRTRK)
 	LD	H,A
-;
-
-	LD	A,0			; Zero 0 MID-MSB LBA
+	LD	A,E
+	ADC	A,(IX+PDRTRK+1)
 	LD	E,A
-	;
-RW1:
-	LD	A,80H		; use LBA Addressing 
+	LD	A,D
+	ADC	A,0
 	LD	D,A
 	;
+RW1:
+	SET	7,D			; use LBA Addressing
 	LD	A,(IX+PDRDRV)		; DRIVE NUMBER
 	AND 0FH
-	LD	C,A 
+	LD	C,A
 	LD	B,12H			; DIOSEEK
-;
 
 	IF DEBUG
 	PUSH BC
 	PUSH DE
 	PUSH HL
-;
 	CALL DEBUGM##
 	DB	13,10
 	DC	"DSKWBW: LBA="
@@ -438,7 +441,7 @@ RW1:
 	CALL DEBUGD##
 	;
 	CALL DEBUGM##
-	DC	" FCN=" 
+	DC	" FCN="
 	LD	A,(IX+PDRFCN)
 	LD	L,A
 	LD	H,0
@@ -471,37 +474,136 @@ RW1:
 	POP DE
 	POP	BC
 	ENDIF
-	
-;
-;
-	CALL 0FFF0H
-	OR	A 
-	RET Z				; OK 
-	JP	FATAL
-;	
-;HD LBA setup
-; LBA is in DE:HL  D will set to 80h to request LBA addressing of the disk
-;  IX+PDRSEC (sector number) is the LSB since the 0-255 sectors/track (bits 0-7 of LBA) in Register L
-;  IX+PDRTRK (Track Number) is the track number is the rest of the LBA in Registers E and H
-;
-RWHD:
-	LD	A,(IX+PDRSEC)
-	LD	L,A
-	LD	A,(IX+PDRTRK)
-	LD	H,A
-	LD	A,(IX+PDRTRK+1)
-	LD	E,A
-	JP	RW1
-;
-; Return TurboDOS Disk Spec Table 
-;
-GETDST:	
-	LD	L,(IX+PDRDST)		; get DST address
-	LD	H,(IX+PDRDST+1)
-	RET				; done
-;
 
-FATAL:	
+	CALL	HBIOS
+	OR	A
+	RET Z				; OK
+	JP	FATAL
+;
+; Slice offset of the drive in the PDR, from the cache or from HBIOS.
+; Returns DEHL = offset, carry set if the slice is not on the disk.
+;
+GETSLC:	CALL	FINDSL			; HL = entry, Z if found
+	JR	NZ,GS.NEW
+	INC	HL
+	LD	C,(HL)
+	INC	HL
+	LD	B,(HL)
+	INC	HL
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	LD	H,B
+	LD	L,C
+	OR	A
+	RET
+GS.NEW:	CALL	SLCOFF
+	RET	C
+	JP	SLCPUT
+;
+; Find the cache entry of the drive in the PDR: HL = entry, Z if found.
+;
+FINDSL:	LD	A,(IX+PDRDRV)
+	LD	HL,SLCTAB
+	LD	B,NSLC
+	LD	DE,5
+FS.LP:	CP	(HL)
+	RET	Z
+	ADD	HL,DE
+	DJNZ	FS.LP
+	OR	0FFH			; NZ: not found
+	RET
+;
+; Store DEHL as the slice offset of the drive in the PDR.
+; Preserves BC, DE and HL.
+;
+SLCPUT:	PUSH	BC
+	LD	(SLCLBA),HL
+	LD	(SLCLBA+2),DE
+	CALL	FINDSL			; reuse the drive's own entry
+	JR	Z,SP.SET
+	LD	A,(SLCNXT)		; else replace the next one
+	LD	C,A
+	INC	A
+	CP	NSLC
+	JR	C,SP.NXT
+	XOR	A
+SP.NXT:	LD	(SLCNXT),A
+	LD	A,C			; HL = SLCTAB + C*5
+	ADD	A,A
+	ADD	A,A
+	ADD	A,C
+	LD	C,A
+	LD	B,0
+	LD	HL,SLCTAB
+	ADD	HL,BC
+SP.SET:	LD	A,(IX+PDRDRV)
+	LD	(HL),A
+	INC	HL
+	EX	DE,HL
+	LD	HL,SLCLBA
+	LD	BC,4
+	LDIR
+	LD	HL,(SLCLBA)
+	LD	DE,(SLCLBA+2)
+	OR	A			; carry clear
+	POP	BC
+	RET
+;
+; Ask HBIOS where the slice of the drive in the PDR starts.
+; Returns C = MIDHD or MIDH1K, DEHL = LBA of the first sector after
+; the slice system area for hd1k (of the slice for hd512), carry set
+; if the slice does not fit on the disk.
+;
+SLCOFF:	LD	A,(IX+PDRDRV)
+	AND	0FH
+	LD	D,A			; D = unit
+	LD	A,(IX+PDRDRV)
+	RRCA
+	RRCA
+	RRCA
+	RRCA
+	AND	0FH
+	LD	E,A			; E = slice
+	LD	(SLCNO),A
+	LD	B,0E0H			; EXT_SLICE
+	CALL	HBIOS
+	OR	A
+	JR	NZ,SO.LEG
+	LD	A,C
+	CP	MIDH1K
+	JR	Z,SO.1K
+	CP	MIDHD
+	JR	Z,SO.OK
+	SCF				; not a hard disk after all
+	RET
+SO.1K:	LD	BC,H1KSYS		; skip the 16K system area
+	ADD	HL,BC
+	JR	NC,SO.1K1
+	INC	DE
+SO.1K1:	LD	C,MIDH1K
+SO.OK:	OR	A
+	RET
+SO.LEG:	CP	ERANGE			; slice past the end of the disk
+	SCF
+	RET	Z
+	; HBIOS without EXT_SLICE: hd512 slices from LBA 0
+	LD	HL,0
+	LD	DE,0
+	LD	BC,SPS512
+	LD	A,(SLCNO)
+	OR	A
+	JR	Z,SO.L2
+SO.L1:	ADD	HL,BC
+	JR	NC,SO.L1A
+	INC	DE
+SO.L1A:	DEC	A
+	JR	NZ,SO.L1
+SO.L2:	LD	C,MIDHD
+	OR	A
+	RET
+
+FATAL:
 	IF DEBUG
 	CALL DEBUGM##
 	DB	13,10
@@ -522,13 +624,10 @@ FATAL:
 	DB	13,10+80H
 	ENDIF
 	;
-	;	
+	;
 	LD	SP,(RETSP)		; restore stack pointer
 	LD	A,0FFH			; return error code
-	RET		
+	RET
 
-	
-;
-;
+
 	END				; End of DSKWBW.MAC
-	

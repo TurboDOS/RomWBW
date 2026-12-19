@@ -1,0 +1,38 @@
+; SIMH AltairZ80: RomWBW SBC with a 6850 link to tdfsd on 127.0.0.1:7010.
+; Boots CP/M from hd1.img, runs OSLOAD (WBWNET as OSMASTER.SYS) and
+; checks the tdfsd drives.  See docs/simh-test.md.
+set cpu z80
+set cpu noaltairrom
+set n8vem enabled
+set sio tty
+set sio port=68/0/00/00/00/F/00/T
+set sio port=6D/0/01/00/20/F/00/F
+attach n8vem0 SBC_simh_tdfs.rom
+; The link: 6850 at port 10 (HBIOS character unit 0), RX interrupts on
+set m2sio0 enabled
+set m2sio0 iobase=10
+set m2sio0 dcd
+set m2sio0 cts
+attach m2sio0 connect=127.0.0.1:7010;notelnet
+d m2sio0 m2inten0 1
+d m2sio0 m2vec0 3
+d m2sio0 m2dbval0 ff
+; hd1k_combo.img, 392 tracks of 256 512-byte sectors
+attach hdsk0 hd1.img
+set hdsk0 format=HDSK
+set hdsk0 geom=T:392/N:256/S:512
+set hdsk0 wrtenb
+d timd 20
+d timh 38
+set simh timeron
+expect "Boot [H=Help]:" send after=200000,"2\r"; continue
+expect "A>" send "OSLOAD\r"; continue
+expect "0C>" send "F:DIR F:\r"; continue
+expect "0C>" send "F:TYPE G:HELLO.TXT\r"; continue
+expect "0C>" send "F:DIR C:OS*.*\r"; continue
+expect "0C>" send "F:COPY G:HELLO.TXT C:HI.TXT\r"; continue
+expect "0C>" send "F:TYPE C:HI.TXT\r"; continue
+expect "0C>" send "F:COPY C:OSLOAD.COM G:OSLOAD.COM\r"; continue
+expect "0C>" send "F:DIR G:\r"; continue
+expect "0C>" exit
+go

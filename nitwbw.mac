@@ -2,17 +2,17 @@
 	SUBTTL	For the RomWBW based systems
 ;
 ;	NITWBW.MAC
-;	Lodden Services, LLC
+;	(c)1985-2021 Lodden Services, LLC
 ;	TurboDOS Initilization routines
 ;	For the RomWBW based systems
 ;
-; Version date: 12/26/20
+; Version date: 01/09/21
 ;
 ; Edit History:
 ;
-;12/26/20 jrl	Created NITWBW based off base TurboDOS examples
+;12/26/20 jrl	Created NITWBW based off base Lodden Service's 1980's TurboDOS Init code. 
+;01/09/21 jrl 	Clean up for first release 
 ;12/19/26 jrl	Call TIKNIT (TIKWBW) for the system tick
-;
 ;
 	.Z80				; for Zilog Mnuemonics
 ;
@@ -38,36 +38,19 @@ HDWNIT::
 	CALL	CKTINC##
 	CALL	CKTIND##
 ;
-	CALL	DEBUGM##
-	DB		"done.",13,10+80H
+;	CALL	DEBUGM##
+;	DB		"done.",13,10+80H
 	
 	RET				; finished
 ;
 ; Do anything Special to setup RomWBW for TurboDOS running
 ;
 WBWNIT:	
-	CALL DEBUGM##
-	DB	13,10
-	DC 	"Starting Init.."
-
+;
+;	CALL DEBUGM##
+;	DB	13,10
+;	DC 	"Starting Init.."
+;
 	RET				; return to caller
-;
-; -- Not currently used 
-; intialize interrupt vector table entry whose vector number is passed in A
-; and pointer to ISR is passed in HL.
-;
-;INTNIT::PUSH	DE			; save used register
-;	PUSH	HL			; save ISR pointer
-;	LD	L,A			; convert vector number to table offset
-;	LD	H,0
-;	ADD	HL,HL
-;	LD	DE,VECBAS		; get base of table
-;	ADD	HL,DE			; index into vector table
-;	POP	DE			; get ISR pointer back
-;	LD	(HL),E			; store pointer to table
-;	INC	HL
-;	LD	(HL),D
-;	POP	DE			; restore original DE
-;	RET				; return to caller
-;
+
 	END				; End of NITWBW.MAC
