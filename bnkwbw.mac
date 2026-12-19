@@ -2,160 +2,112 @@
 	SUBTTL	(c)2020 Lodden Services, LLC.
 ;
 ;	BNKWBW.MAC
-;   (c)2020 Lodden Services, LLC.
+;	(c)2020 Lodden Services, LLC.
 ;
-; Uses HBIOS memory manager calls to uses whatever bank HBIOS is in minus 2 for TurboDOS bank 1
+;	Bank-select driver (SELBNK, BNKNIT) for a banked TurboDOS on RomWBW.
+;	It uses the same banks as RomWBW's banked CP/M 3:
 ;
+;	  TurboDOS bank 0 (the OS)  = the bank OSLOAD ran in, normally BID_USR (8Eh)
+;	  TurboDOS bank 1 (the TPA) = BID_USR - 1, normally BID_AUX (8Dh)
+;	  common memory             = 8000h-FFFFh (RomWBW switches the low 32K)
 ;
-		INCLUDE	Z180MAC
-		INCLUDE Z180EQU
+;	Generate the system with ;K8000 so the ?BANK? segment lands in
+;	common memory.  The banks are switched through the HBIOS proxy entry
+;	HB_BNKSEL (FFF3h), which only does the OUTs, as CP/M 3 does.
 ;
+; Version date: 12/19/26
 ;
-; Version date: 12/28/20
+	.Z80				; for Zilog mnemonics
 ;
-		.Z80				; for Zilog mnuemonics
-;
-		NAME	('BNKWBW')		; module name
+	NAME	('BNKWBW')		; module name
 ;
 ; Edit history:
-; 12/28/20 jrl@lodden.com  Based on Lodden Sevices's 1985 TurboDOS bank switch driver 
+; 12/28/20 jrl@lodden.com  Based on Lodden Sevices's 1985 TurboDOS bank switch driver
+; 12/19/26 jrl	Rewritten for current HBIOS (3.x): bank 0 is the boot bank,
+;		bank 1 is BID_USR-1 as in RomWBW CP/M 3, switch with HB_BNKSEL,
+;		clone page zero into bank 1, SELBNK keeps all registers but A
 ;
+HBINV	EQU	0FFF0H			; HB_INVOKE: HBIOS function call
+HBBSEL	EQU	0FFF3H			; HB_BNKSEL: select low bank A, AF destroyed
+HBBCPY	EQU	0FFF6H			; HB_BNKCPY: copy BC bytes HL -> DE
+HBCUR	EQU	0FFE0H			; HB_CURBNK: current low bank
+HBSRCB	EQU	0FFE4H			; HB_SRCBNK: copy source bank
+HBDSTB	EQU	0FFE7H			; HB_DSTBNK: copy destination bank
 ;
-LED		EQU		0CH
-
-		COMMON	/?BANK?/		; locate in common memory
-
-BNKNIT::
-		LD	(SPSAVE),SP		;SAVE STACK POINTER
-		LD	SP,AUXSTK		;SET UP AUXILLIARY STACK
-		;
-		LD	BC,0F8F2H		; Get SYSINFO Bank Info
-		CALL 0FFF0H
-		LD	A,D				; D - Has HBIOS Bank # 
-		;
-		LD	(BIOSBNK),A
-		INC	A
-		LD	(BOOTBNK),A   	; (BANK 0 from TurboDOS point of view)
-		DEC	A
-		DEC	A
-		DEC A
-		LD	(TDOSBNK),A		;  bank 1 for TurboDOS is BIOS-2 bank 
-		;
-		LD	A,1
-		CALL BANK			; select bank 1
-	; Allow HBIOS calls to work from bank 1
-		LD	A,0C3H			; "JMP" instruction
-		LD	HL,0FFF0H		; HBIOS Vector
-		LD	(9),HL
-		LD	(8),A
-		LD	A,0
-		CALL BANK 			; select bank 0 
-		;
-		CALL DEBUGM##
-		DB	13,10
-		DC	"BNKWBW: BIOSBNK="
-		LD	A,(BIOSBNK)
-		LD	L,A
-		CALL DEBUGL##
-		CALL DEBUGM##
-		DC 	" BOOTBNK=" 
-		LD	A,(BOOTBNK)
-		LD	L,A
-		CALL DEBUGL##
-		CALL DEBUGM##
-		DC	" TDOS BNK1="
-		LD	A,(TDOSBNK)
-		LD	L,A
-		CALL DEBUGL##
-		CALL DEBUGM##
-		DC	"SELBNK ADDR="
-		LD	HL,SELBNK
-		CALL DEBUGH##
-		CALL DEBUGM##
-		DB	13,10+80H
+	COMMON	/?BANK?/		; must be in common memory
 ;
-		;		
-		LD	SP,(SPSAVE)		;RESTORE STACK POINTER
-		RET
-
-;
-;
-; TurboDOS calls this with A = to bank number  (0 or 1)
-; Must not trash any registers but A
+; TurboDOS calls this with A = bank (0 or 1), from common memory with
+; the stack in common memory.  All registers but A are kept.
 ;
 SELBNK::
-	PUSH BC		; Must not change any REG but A 
-	PUSH DE
-	PUSH HL
-	CALL BANK
-	POP	 HL		; restore all regs
-	POP  DE
-	POP	 BC
+	PUSH	HL
+	PUSH	AF			; keep the flags
+	LD	HL,BNK0
+	OR	A
+	JR	Z,..S0
+	INC	HL			; HL -> BNK1
+..S0:	LD	A,(HL)			; HBIOS bank id
+	CALL	HBBSEL			; switch, AF destroyed
+	POP	AF
+	POP	HL
 	RET
 ;
-BANK:
-	OR	A			; requesting bank 0?
-	JR	NZ,..B1			; if no, jump to bank 1 select
+BNK0:	DB	0			; HBIOS bank of TurboDOS bank 0
+BNK1:	DB	0			; HBIOS bank of TurboDOS bank 1
 ;
-	;
-;	CALL DEBUGM##
-;	DB	13,10
-;	DC "BNKWBW: BANK 0 SET BNK="
-;	LD	A,(BOOTBNK)
-;	LD	L,A
-;	CALL DEBUGL##
-;	CALL DEBUGM##
-;	DB	13,10+80H
-	;
-	LD	A,(BOOTBNK)
-	LD	C,A
-	LD	B,0F2H		; SET BANK
-	CALL 0FFF0H
-;	PUSH BC
-;	CALL DEBUGM##
-;	DB	13,10
-;	DC	"BNKWBW: NOW BANK 0 -- LAST BANK ID: "
-;	POP  HL
-;	CALL DEBUGL##
-;	CALL DEBUGM##
-;	DB	13,10+80H
-	
+	COMMON	/?INIT?/		; run once at start-up
+;
+BNKNIT::
+	LD	A,(HBCUR)		; the bank we were loaded in is bank 0
+	LD	(BNK0),A
+	LD	BC,0F8F2H		; SYSGET BNKINFO: D = BIOS bank, E = user bank
+	CALL	HBINV
+	LD	A,(BNKTPA)		; patch point: 0 = BID_USR - 1
+	OR	A
+	JR	NZ,..T1
+	LD	A,E
+	DEC	A
+..T1:	LD	(BNK1),A
+	LD	HL,BNK0			; bank 1 must not be bank 0 ...
+	CP	(HL)
+	JR	Z,..BAD
+	DEC	A			; ... and must be above the HBIOS bank
+	CP	D
+	JR	C,..BAD
+;
+; Clone page zero (RST vectors, the IM1 interrupt vector, the HBIOS
+; RST 08 vector) from bank 0 into bank 1, as RomWBW CP/M 3 does.
+;
+	LD	A,(BNK0)
+	LD	(HBSRCB),A
+	LD	A,(BNK1)
+	LD	(HBDSTB),A
+	LD	HL,0
+	LD	DE,0
+	LD	BC,100H
+	CALL	HBBCPY
+;
+	CALL	DEBUGM##
+	DB	13,10
+	DC	"Banked: OS bank "
+	LD	A,(BNK0)
+	LD	L,A
+	CALL	DEBUGL##
+	CALL	DEBUGM##
+	DC	", TPA bank "
+	LD	A,(BNK1)
+	LD	L,A
+	CALL	DEBUGL##
+	CALL	DEBUGM##
+	DB	13,10+80H
 	RET
 ;
-..B1:	
-;	CALL DEBUGM##
-;	DB	13,10
-;	DC "BNKWBW: BANK 1 SET BNK="
-;	LD	A,(TDOSBNK)
-;	LD	L,A
-;	CALL DEBUGL##
-;	CALL DEBUGM##
-;	DB	13,10+80H
-	;
-	LD	A,(TDOSBNK)
-	LD	C,A
-	LD	B,0F2H		; SET BANK
-	CALL 0FFF0H
-;	PUSH BC
-;	CALL DEBUGM##
-;	DB	13,10
-;	DC	"BNKWBW: NOW BANK 1 -- LAST BANK ID: "
-;	POP  HL
-;	CALL DEBUGL##
-;	CALL DEBUGM##
-;	DB	13,10+80H
-;	
-	RET
-	
+..BAD:	CALL	DEBUGM##
+	DB	13,10
+	DC	"BNKWBW: no free RAM bank for the TPA (BNKTPA), stopped"
+	DI
+	HALT
 ;
-INTADDR:	DW	0		; Int chain ISR exit
-TICCTR:		DB	0
-BIOSBNK:	DB	0
-TDOSBNK:	DB	0
-BOOTBNK:	DB	0
+BNKTPA::DB	0			; patch point: HBIOS bank for the TPA, 0 = auto
 ;
-;
-SPSAVE:	DW	0			;STACK POINTER SAVE AREA
-		DS	32			;AUXILLIARY STACK AREA
-AUXSTK:					;TOP OF AUXILLIARY STACK AREA
 	END

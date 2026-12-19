@@ -1,0 +1,48 @@
+;=====================================================
+;   TURBODOS 1.43 FOR ROMWBW Z80 SBC WITH TDFSD
+;   Network master: local HBIOS disks plus the
+;   drives and printers of tdfsd over a serial line
+;   BANKED: GEN WITH ;K8000 ;UF8D0
+;=====================================================
+;
+;	===================================
+;	     STANDARD TURBODOS MODULES
+;	===================================
+;
+STDMASTR	; STANDARD NETWORK MASTER (FULL DISPATCHER)
+BNKMGR		; BANKED MEMORY MANAGER (TPA IN BANK 1, ALSO THE LOCAL LOADER)
+NETREQ		; MAKE REQUESTS OF OTHER SYSTEMS (TDFSD)
+MSGFMT		; NEEDED BY NETREQ
+BNKREQ		; BANKED NETLOD, NETRDF, NETWRF
+NITWBW		; INIT CODE
+RTCNUL
+PATCH		; PATCH MODULE
+;
+;	===================================
+;	          CONSOLE DRIVERS
+;	===================================
+;
+CONWBW		; CONSOLE DRIVER
+DEBUGWBW
+SOMWBW
+;
+;	===================================
+;	    HARDWARE DEPENDENT DRIVERS
+;	===================================
+;
+TIKWBW		; SYSTEM TICK FROM THE HBIOS TIMER
+CKTWBW		; CIRCUIT DRIVER TO TDFSD (CKTDRA)
+;
+;	===================================
+;	      DISK RELATED MODULES
+;	===================================
+;
+DSKWBW
+;
+;	===================================
+;	      BANK SELECT
+;	===================================
+;
+BNKWBW		; SELBNK, BNKNIT: HBIOS BANKS
+;
+;	*** END OF GEN FILE ***
