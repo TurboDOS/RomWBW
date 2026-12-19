@@ -1,0 +1,180 @@
+	TITLE	TurboDOS system tick from the RomWBW HBIOS timer
+	SUBTTL	For the RomWBW based systems
+;
+;	TIKWBW.MAC
+;	Lodden Services, LLC
+;	Gives TurboDOS its system tick without an interrupt of its own.
+;	A dispatcher poll routine reads the HBIOS timer (SYSGET TIMER,
+;	50 Hz) and calls DLYTIC once for every tick that has passed and
+;	RTCSEC once a second, so DELAY works and the TurboDOS clock runs.
+;	At cold start the TurboDOS date and time are set from the HBIOS
+;	real-time clock, when the board has one.
+;
+;	Call TIKNIT from HDWNIT.  Leave this module out of a system that
+;	has an interrupt-driven clock driver calling DLYTIC.
+;
+; Version date: 12/19/26
+;
+; Edit History:
+;
+;12/19/26 jrl	Created TIKWBW
+;
+	.Z80				; for Zilog mnemonics
+;
+	NAME	('TIKWBW')		; module ID
+;
+HBIOS	EQU	0FFF0H			; HBIOS entry
+SYSGET	EQU	0F8H			; HBIOS system get
+SGTIMR	EQU	0D0H			;   subfunction: timer ticks
+RTCGET	EQU	20H			; HBIOS RTC get time
+TPS	EQU	50			; HBIOS ticks per second
+MAXTIK	EQU	50			; most ticks applied in one poll
+;
+	DSEG
+;
+LSTTIK:	DW	0			; HBIOS tick count at the last poll
+SECCNT:	DB	TPS			; ticks to the next second
+RTCB:	DS	6			; RTC: YY MM DD HH MM SS (BCD)
+;
+	COMMON	/?INIT?/		; one-time initialisation
+;
+TIKNIT::
+	CALL	TIKGET
+	LD	(LSTTIK),HL
+	CALL	SETCLK
+	LD	DE,TIKND
+	JP	LNKPOL##
+;
+;	SETCLK: TurboDOS date and time from the HBIOS RTC
+;
+SETCLK:	LD	HL,RTCB
+	LD	B,RTCGET
+	CALL	HBIOS
+	OR	A
+	RET	NZ			; no RTC
+	LD	A,(RTCB+1)		; month 1-12, else the RTC is not set
+	CALL	BCDBIN
+	OR	A
+	RET	Z
+	CP	13
+	RET	NC
+	LD	(MONTH),A
+	LD	A,(RTCB+5)
+	CALL	BCDBIN
+	LD	(SECS##),A
+	LD	A,(RTCB+4)
+	CALL	BCDBIN
+	LD	(MINS##),A
+	LD	A,(RTCB+3)
+	CALL	BCDBIN
+	LD	(HOURS##),A
+	LD	A,(RTCB)		; year: 48-99 = 19xx, 00-47 = 20xx
+	CALL	BCDBIN
+	CP	48
+	JR	NC,SC.19
+	ADD	A,100
+SC.19:	SUB	48			; years since 1948
+	LD	B,A
+	LD	C,A			; kept for the leap test
+	LD	HL,0			; days to 31-Dec of the year before
+	LD	DE,365
+	OR	A
+	JR	Z,SC.YD
+	LD	A,0			; A = year index (1948 is a leap year)
+SC.YL:	ADD	HL,DE
+	PUSH	AF
+	AND	3
+	JR	NZ,SC.NL
+	INC	HL
+SC.NL:	POP	AF
+	INC	A
+	DJNZ	SC.YL
+SC.YD:	LD	A,(MONTH)		; days before this month
+	DEC	A
+	ADD	A,A
+	LD	E,A
+	LD	D,0
+	PUSH	HL
+	LD	HL,MONTAB
+	ADD	HL,DE
+	LD	E,(HL)
+	INC	HL
+	LD	D,(HL)
+	POP	HL
+	ADD	HL,DE
+	LD	A,C			; leap year and past February?
+	AND	3
+	JR	NZ,SC.DY
+	LD	A,(MONTH)
+	CP	3
+	JR	C,SC.DY
+	INC	HL
+SC.DY:	LD	A,(RTCB+2)		; day of month
+	CALL	BCDBIN
+	LD	E,A
+	LD	D,0
+	ADD	HL,DE
+	LD	(JDATE##),HL		; days since 31-Dec-1947
+	RET
+;
+BCDBIN:	PUSH	BC			; A: BCD to binary
+	LD	B,A
+	AND	0F0H
+	RRCA
+	LD	C,A			; tens * 8
+	RRCA
+	RRCA				; tens * 2
+	ADD	A,C			; tens * 10
+	LD	C,A
+	LD	A,B
+	AND	0FH
+	ADD	A,C
+	POP	BC
+	RET
+;
+MONTH:	DB	0
+MONTAB:	DW	0,31,59,90,120,151,181,212,243,273,304,334
+;
+	CSEG
+;
+;	TIKGET: HL = HBIOS timer ticks (low word)
+;
+TIKGET:	LD	BC,SYSGET*256+SGTIMR
+	JP	HBIOS
+;
+;	Poll routine (node, then code), called on every dispatch
+;
+TIKND:	DW	0,0			; poll routine linkage
+TIKPOL:	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+	CALL	TIKGET
+	LD	DE,(LSTTIK)
+	LD	(LSTTIK),HL
+	OR	A
+	SBC	HL,DE			; ticks since the last poll
+	LD	A,H
+	OR	A
+	JR	NZ,TK.MAX
+	LD	A,L
+	CP	MAXTIK+1
+	JR	C,TK.N
+TK.MAX:	LD	A,MAXTIK		; long gap: catch up a second at most
+TK.N:	OR	A
+	JR	Z,TK.X
+TK.L:	PUSH	AF
+	CALL	DLYTIC##
+	LD	HL,SECCNT
+	DEC	(HL)
+	JR	NZ,TK.S
+	LD	(HL),TPS
+	CALL	RTCSEC##
+TK.S:	POP	AF
+	DEC	A
+	JR	NZ,TK.L
+TK.X:	POP	HL
+	POP	DE
+	POP	BC
+	RET
+;
+	END

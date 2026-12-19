@@ -1,0 +1,781 @@
+	TITLE	TurboDOS network circuit driver for tdfsd
+	SUBTTL	For the RomWBW based systems
+;
+;	CKTWBW.MAC
+;	Lodden Services, LLC
+;	Network circuit driver that connects a RomWBW TurboDOS system
+;	to tdfsd, the Linux TurboDOS file server
+;	(https://github.com/TurboDOS/tdfsd), over a serial line.
+;
+;	The serial line is any RomWBW HBIOS character unit (SIO, ACIA,
+;	Z180 ASCI, 16550 UART, ...), so the driver has no port addresses
+;	of its own.  It speaks the tdfsd link protocol, version 2
+;	(tdfsd docs/link-protocol.md): byte-stuffed frames with a CRC-16,
+;	stop-and-wait DATA/ACK with the ACK carried in DATA, HELLO with a
+;	boot id, and PING after 2 seconds of silence.  It is a Z80 port of
+;	the 8086 driver CKTSER.A in the tdfsd repository; keep the two in
+;	step.
+;
+;	CKTIN@	initialisation, called from HDWNIT (interrupts disabled)
+;	CKTDR@	C=0 receive a message into the buffer at DE
+;		C=1 send the message in the buffer at DE
+;		returns A=0 ok; A=-1 with DE = address of the crashed peer
+;
+;	A dispatcher poll routine drains the serial unit, assembles
+;	frames, stores DATA in a one-message slot, answers PING and HELLO,
+;	sends ACKs and watches the peer.  Everything is polled.
+;
+;	Timing comes from the HBIOS system timer (SYSGET TIMER, 50 Hz),
+;	so the driver works whether or not TurboDOS has a clock driver.
+;	The board must have a working HBIOS timer.
+;
+;	Patch points (GEN .PAR file):
+;	  CKTUNT  HBIOS character unit of the link   (default 1)
+;	  CKTCFG  HBIOS line config for CIOINIT, 0 = leave the unit as
+;	          RomWBW set it  (default 3983H = 115200 8N1, DTR, RTS)
+;	  PEERAD  network address of tdfsd           (default 0101H)
+;	  HELNOD  our own network address, as in CKTAST (default 0100H)
+;
+; Version date: 12/19/26
+;
+; Edit History:
+;
+;12/19/26 jrl	Created CKTWBW from the tdfsd 8086 driver CKTSER.A
+;
+	.Z80				; for Zilog mnemonics
+;
+	NAME	('CKTWBW')		; module ID
+;
+HBIOS	EQU	0FFF0H			; HBIOS entry
+CIOIN	EQU	00H			; HBIOS character input
+CIOOUT	EQU	01H			; HBIOS character output
+CIOIST	EQU	02H			; HBIOS input status (count)
+CIOINI	EQU	04H			; HBIOS line initialisation
+SYSGET	EQU	0F8H			; HBIOS system get
+SGTIMR	EQU	0D0H			;   subfunction: timer ticks
+RTCGET	EQU	20H			; HBIOS RTC get time
+;
+FLAG	EQU	7EH			; frame delimiter
+ESC	EQU	7DH			; stuffing escape
+F.DATA	EQU	1			; frame types
+F.ACK	EQU	2
+F.HELO	EQU	3
+F.PING	EQU	4
+F.PONG	EQU	5
+;
+TACKD	EQU	2			; ticks an ACK may wait to ride on DATA
+TMORTX	EQU	25			; ticks to wait for an ACK (500 ms)
+MAXTX	EQU	6			; sends before giving up
+TPING	EQU	100			; ticks of silence before a PING (2 s)
+THELLO	EQU	50			; ticks between HELLOs until answered
+TPEER	EQU	150			; ticks a sender waits for the peer (3 s)
+MAXRX	EQU	196			; largest unstuffed frame
+MAXMSG	EQU	184			; largest TurboDOS message
+RXPOLL	EQU	250			; most bytes taken per poll
+;
+	DSEG
+;
+CKTUNT::DB	1			; patch: HBIOS character unit
+CKTCFG::DW	3983H			; patch: line config, 0 = leave
+RXSPIN::DB	20			; patch: status checks for the next byte of a burst
+PEERAD::DW	0101H			; patch: address of tdfsd
+;
+HELPL:	DB	2,0			; HELLO payload: version 2, flags 0
+HELNOD::DW	0100H			; patch: our address in HELLO
+MYBOOT:	DW	0,0			; our boot id
+;
+RXSPH:	DW	0			; message-received semaphore
+	DW	RXSPH+2
+	DW	RXSPH+2
+TXMX:	DW	1			; one sender at a time
+	DW	TXMX+2
+	DW	TXMX+2
+;
+RSTAT:	DB	0			; 0FFH = inside a frame
+RESC:	DB	0			; 0FFH = last byte was ESC
+ROVF:	DB	0			; 0FFH = frame too long
+RLEN:	DB	0			; bytes in RBUF
+RXCNT:	DB	0			; bytes left for this poll
+RXSPN:	DB	0			; status checks left before the poll ends
+RBUF:	DS	MAXRX+4			; frame being received (unstuffed)
+SLOTF:	DB	0			; 0FFH = SLOT holds a message
+SLOT:	DS	MAXRX			; message for the circuit process
+LASTRX:	DB	0FFH			; seq of last DATA accepted, 0FFH = none
+TXSEQ:	DB	0			; our DATA sequence bit
+ACKED:	DB	0			; 0FFH = current DATA acknowledged
+TRIES:	DB	0			; sends of the current DATA
+TXMSG:	DW	0			; message being sent
+TXSTRT:	DW	0			; tick when the current send started
+TXBUSY:	DB	0			; 0FFH = a frame is being transmitted
+ACKP:	DB	0FFH			; ACK to send (seq), 0FFH = none
+ACKT:	DW	0			; tick when ACKP was set
+ACKNW:	DB	0			; seq byte of the last DATA received
+PEERV:	DB	1			; protocol version of the peer
+PONGP:	DB	0			; 0FFH = PONG to send
+PINGP:	DB	0			; 0FFH = PING to send
+HELLOP:	DB	0FFH			; HELLO to send (seq), 0FFH = none
+PEERUP:	DB	0			; 0FFH = peer answering
+PEERKN:	DB	0			; 0FFH = PEERBT is valid
+PEERBT:	DW	0,0			; peer boot id
+CRASHF:	DB	0			; 0FFH = report peer crash to TurboDOS
+PINGT:	DW	0			; tick of last frame received / PING
+PINGS:	DB	0			; PINGs sent without an answer
+HELLOT:	DW	0			; tick of last HELLO sent
+TXFT:	DW	0			; TXFRM: type (low), seq (high)
+TXFP:	DW	0			; TXFRM: payload address
+TXFN:	DW	0			; TXFRM: payload length
+TXFC:	DW	0			; TXFRM: CRC
+RTCBUF:	DS	6			; RTC time, for the boot id
+;
+	COMMON	/?INIT?/		; one-time initialisation
+;
+CKTIN@::
+	LD	HL,(CKTCFG)		; set the line up, unless told not to
+	LD	A,H
+	OR	L
+	JR	Z,IN.NC
+	EX	DE,HL
+	LD	B,CIOINI
+	LD	A,(CKTUNT)
+	LD	C,A
+	CALL	HBIOS
+IN.NC:	LD	HL,RTCBUF		; boot id: RTC time, timer ticks and R
+	LD	B,RTCGET
+	CALL	HBIOS
+	LD	BC,SYSGET*256+SGTIMR
+	CALL	HBIOS			; DEHL = ticks
+	LD	A,(RTCBUF+5)		; seconds
+	XOR	L
+	LD	L,A
+	LD	A,(RTCBUF+4)		; minutes
+	XOR	H
+	LD	H,A
+	LD	(MYBOOT),HL
+	LD	A,R
+	XOR	E
+	LD	E,A
+	LD	A,(RTCBUF+3)		; hours
+	XOR	D
+	XOR	5AH
+	LD	D,A
+	LD	(MYBOOT+2),DE
+;
+	CALL	GETTIK
+	LD	(HELLOT),HL
+	LD	(PINGT),HL
+	XOR	A
+	LD	(HELLOP),A		; first HELLO goes out on the first poll
+	LD	DE,POLND
+	CALL	LNKPOL##
+	RET
+;
+	CSEG
+;
+;	Driver entry
+;
+CKTDR@::
+	LD	A,C
+	OR	A
+	JR	Z,RECV
+	DEC	A
+	JR	Z,SEND
+	XOR	A
+	RET
+;
+;	Receive: wait for a message (or a crash report)
+;
+RECV:	PUSH	DE
+	LD	HL,RXSPH
+	CALL	WAIT##
+	POP	DE
+	LD	A,(CRASHF)
+	OR	A
+	JR	Z,RV.M
+	XOR	A
+	LD	(CRASHF),A
+	LD	DE,(PEERAD)
+	DEC	A			; A = 0FFH
+	RET
+RV.M:	LD	A,(SLOTF)
+	OR	A
+	JR	Z,RECV			; stale signal: wait again
+	LD	HL,4			; skip the linkage
+	ADD	HL,DE
+	LD	A,(SLOT)		; MSGLEN
+	CP	(HL)			; longer than the preset maximum?
+	JR	C,RV.C
+	JR	Z,RV.C
+	LD	A,(HL)
+RV.C:	OR	A
+	JR	Z,RV.E
+	EX	DE,HL			; DE = buffer
+	LD	C,A
+	LD	B,0
+	LD	HL,SLOT
+	LDIR
+RV.E:	XOR	A
+	LD	(SLOTF),A
+	RET
+;
+;	Send: frame the message, wait for its ACK, retry
+;
+SEND:	LD	HL,4			; skip the linkage
+	ADD	HL,DE
+	LD	A,(HL)			; MSGLEN
+	OR	A
+	RET	Z			; 0: recovery done, nothing to send
+	LD	(TXMSG),HL
+	CALL	GETTIK			; wait up to 3 s for the peer
+	LD	(TXSTRT),HL
+SD.PU:	LD	A,(PEERUP)
+	OR	A
+	JR	NZ,SD.UP
+	LD	DE,(TXSTRT)
+	LD	BC,TPEER
+	CALL	ELAPSD
+	JR	NC,SNDF0
+	CALL	YIELD
+	JR	SD.PU
+SD.UP:	LD	HL,TXMX
+	CALL	WAIT##
+	XOR	A
+	LD	(TRIES),A
+SNDTX:	XOR	A
+	LD	(ACKED),A
+	CALL	TXGET
+	LD	HL,(TXMSG)
+	LD	C,(HL)			; MSGLEN
+	LD	B,0
+	LD	A,(TXSEQ)
+	LD	D,A
+	CALL	PIGGY
+	LD	E,F.DATA
+	CALL	TXFRM
+	CALL	SNDCTL
+	XOR	A
+	LD	(TXBUSY),A
+	CALL	GETTIK
+	LD	(TXSTRT),HL
+ST.WA:	LD	A,(ACKED)
+	OR	A
+	JR	NZ,ST.OK
+	LD	DE,(TXSTRT)
+	LD	BC,TMORTX
+	CALL	ELAPSD
+	JR	NC,ST.RT
+	CALL	YIELD			; courtesy dispatch: polls run
+	JR	ST.WA
+ST.RT:	LD	HL,TRIES
+	INC	(HL)
+	LD	A,(HL)
+	CP	MAXTX
+	JR	C,SNDTX
+	LD	HL,TXMX
+	CALL	SIGNAL##
+SNDF0:	LD	DE,(PEERAD)
+	LD	A,0FFH
+	RET
+ST.OK:	LD	A,(TXSEQ)
+	XOR	1
+	LD	(TXSEQ),A
+	LD	HL,TXMX
+	CALL	SIGNAL##
+	XOR	A
+	RET
+;
+;	ELAPSD: carry set if fewer than BC ticks have passed since DE.
+;	HL = now.  A destroyed.
+;
+ELAPSD:	CALL	GETTIK
+	OR	A
+	SBC	HL,DE
+	OR	A
+	SBC	HL,BC
+	RET
+;
+;	YIELD: courtesy dispatch (poll routines run)
+;
+YIELD:	LD	HL,0
+	JP	DELAY##
+;
+;	GETTIK: HL = HBIOS timer ticks (low word).  BC, DE preserved.
+;
+GETTIK:	PUSH	BC
+	PUSH	DE
+	LD	BC,SYSGET*256+SGTIMR
+	CALL	HBIOS
+	POP	DE
+	POP	BC
+	RET
+;
+;	PIGGY: let the DATA frame (seq byte in D) carry a pending ACK:
+;	bit 7 = ACK present, bit 6 = the seq acknowledged.
+;
+PIGGY:	LD	A,(ACKP)
+	CP	0FFH
+	RET	Z
+	LD	A,(PEERV)
+	CP	2
+	RET	C
+	LD	A,(ACKP)
+	AND	1
+	RRCA				; bit 0 to bit 6
+	RRCA
+	OR	80H
+	OR	D
+	LD	D,A
+	LD	A,0FFH
+	LD	(ACKP),A
+	RET
+;
+;	TXGET: take the transmitter (TXBUSY), giving way while it is in use
+;
+TXGET:	CALL	TSTIFF##		; carry set if interrupts are off
+	PUSH	AF
+	DI
+	LD	A,(TXBUSY)
+	OR	A
+	JR	NZ,TG.B
+	DEC	A
+	LD	(TXBUSY),A
+	POP	AF
+	RET	C
+	EI
+	RET
+TG.B:	POP	AF
+	JR	C,TG.Y
+	EI
+TG.Y:	CALL	YIELD
+	JR	TXGET
+;
+;	Poll routine (node, then code), called on every dispatch
+;
+POLND:	DW	0,0			; poll routine linkage
+POLL:	PUSH	BC
+	PUSH	DE
+	PUSH	HL
+	LD	A,RXPOLL
+	LD	(RXCNT),A
+	XOR	A			; no burst yet
+	LD	(RXSPN),A
+PL.ST:	LD	B,CIOIST		; bytes waiting?
+	LD	A,(CKTUNT)
+	LD	C,A
+	CALL	HBIOS
+	OR	A
+	JP	M,PL.T			; HBIOS error
+	JR	NZ,PL.GO
+	LD	HL,RXSPN		; none: while a burst is arriving, wait a
+	LD	A,(HL)			; little for its next byte, as a polled
+	OR	A			; UART without a FIFO holds just one, and
+	JR	Z,PL.T			; the next poll may be a tick away
+	DEC	(HL)
+	JR	PL.ST
+PL.GO:	LD	B,A
+PL.RL:	PUSH	BC
+	LD	B,CIOIN
+	LD	A,(CKTUNT)
+	LD	C,A
+	CALL	HBIOS
+	LD	A,E
+	CALL	RXBYTE
+	LD	A,(RXSPIN)
+	LD	(RXSPN),A
+	POP	BC
+	LD	HL,RXCNT
+	DEC	(HL)
+	JR	Z,PL.T
+	DJNZ	PL.RL
+	JR	PL.ST
+PL.T:	CALL	TIMERS
+	CALL	TSTIFF##		; send pending ACK/PONG/PING/HELLO
+	PUSH	AF			; unless a sender owns the line
+	DI
+	LD	A,(TXBUSY)
+	OR	A
+	JR	NZ,PL.B
+	DEC	A
+	LD	(TXBUSY),A
+	POP	AF
+	JR	C,PL.S
+	EI
+PL.S:	CALL	SNDCTL
+	XOR	A
+	LD	(TXBUSY),A
+	JR	PL.X
+PL.B:	POP	AF
+	JR	C,PL.X
+	EI
+PL.X:	POP	HL
+	POP	DE
+	POP	BC
+	RET
+;
+;	RXBYTE: one received byte in A
+;
+RXBYTE:	CP	FLAG
+	JR	NZ,RB.D
+	LD	A,(RSTAT)
+	OR	A
+	JR	Z,RB.S
+	LD	A,(ROVF)
+	OR	A
+	JR	NZ,RB.S
+	LD	A,(RLEN)
+	CP	4
+	CALL	NC,FRAMIN
+RB.S:	LD	A,0FFH
+	LD	(RSTAT),A
+	XOR	A
+	LD	(RLEN),A
+	LD	(RESC),A
+	LD	(ROVF),A
+	RET
+RB.D:	LD	C,A
+	LD	A,(RSTAT)
+	OR	A
+	RET	Z
+	LD	A,C
+	CP	ESC
+	JR	NZ,RB.N
+	LD	A,0FFH
+	LD	(RESC),A
+	RET
+RB.N:	LD	A,(RESC)
+	OR	A
+	JR	Z,RB.ST
+	LD	A,C
+	XOR	20H
+	LD	C,A
+	XOR	A
+	LD	(RESC),A
+RB.ST:	LD	A,(RLEN)
+	CP	MAXRX
+	JR	C,RB.OK
+	LD	A,0FFH
+	LD	(ROVF),A
+	RET
+RB.OK:	LD	E,A
+	LD	D,0
+	LD	HL,RBUF
+	ADD	HL,DE
+	LD	(HL),C
+	INC	A
+	LD	(RLEN),A
+	RET
+;
+;	FRAMIN: a complete frame of RLEN bytes is in RBUF
+;
+FRAMIN:	LD	A,(RLEN)
+	SUB	2
+	LD	C,A
+	LD	B,0
+	LD	DE,RBUF
+	LD	HL,0FFFFH
+	CALL	CRCBLK			; HL = CRC, DE -> received CRC
+	LD	A,(DE)
+	CP	H
+	RET	NZ
+	INC	DE
+	LD	A,(DE)
+	CP	L
+	RET	NZ
+	CALL	GETTIK			; any good frame means the peer lives
+	LD	(PINGT),HL
+	XOR	A
+	LD	(PINGS),A
+	LD	A,(RBUF+1)		; seq
+	LD	D,A
+	LD	A,(RBUF)		; type
+	CP	F.DATA
+	JR	Z,FDATA
+	CP	F.ACK
+	JR	Z,FACK
+	CP	F.HELO
+	JP	Z,FHELLO
+	CP	F.PING
+	RET	NZ
+	LD	A,0FFH
+	LD	(PONGP),A
+	RET
+;
+FACK:	LD	A,(TXSEQ)
+	CP	D
+	RET	NZ
+	LD	A,0FFH
+	LD	(ACKED),A
+	RET
+;
+FDATA:	BIT	7,D			; an ACK rides on this DATA?
+	JR	Z,FD.SQ
+	LD	A,D			; bit 6 = the seq it acknowledges
+	RLCA
+	RLCA
+	AND	1
+	LD	HL,TXSEQ
+	CP	(HL)
+	JR	NZ,FD.SQ
+	LD	A,0FFH
+	LD	(ACKED),A
+FD.SQ:	LD	A,D			; bit 5: more DATA queued, ACK at once
+	LD	(ACKNW),A
+	AND	1
+	LD	(RBUF+1),A
+	LD	D,A
+	LD	A,(LASTRX)
+	CP	D
+	JR	NZ,FD.NEW
+	LD	A,D			; duplicate: ACK again, at once
+	LD	(ACKP),A
+	CALL	GETTIK
+	LD	DE,TACKD
+	OR	A
+	SBC	HL,DE
+	LD	(ACKT),HL
+	RET
+FD.NEW:	LD	A,(SLOTF)
+	OR	A
+	RET	NZ			; no room: no ACK, the peer retries
+	LD	A,(RLEN)
+	SUB	4			; payload length
+	CP	11
+	RET	C
+	CP	MAXMSG+1
+	RET	NC
+	LD	C,A
+	LD	A,(RBUF+2)		; must equal MSGLEN
+	CP	C
+	RET	NZ
+	LD	B,0
+	LD	HL,RBUF+2
+	LD	DE,SLOT
+	LDIR
+	LD	A,0FFH
+	LD	(SLOTF),A
+	LD	A,(RBUF+1)
+	LD	(LASTRX),A
+	LD	(ACKP),A
+	CALL	GETTIK			; a version 2 peer gets it on our
+	LD	A,(ACKNW)		; next DATA, unless it has more to send
+	AND	20H
+	JR	Z,FD.AT
+	LD	DE,TACKD
+	OR	A
+	SBC	HL,DE
+FD.AT:	LD	(ACKT),HL
+	LD	HL,RXSPH
+	JP	SIGNAL##
+;
+FHELLO:	LD	A,(RLEN)		; type, seq, 8 payload bytes, CRC
+	CP	12
+	RET	C
+	LD	A,(RBUF+2)		; peer protocol version
+	LD	(PEERV),A
+	LD	A,(PEERKN)
+	OR	A
+	JR	Z,FH.1ST
+	LD	HL,RBUF+6		; same boot id as before?
+	LD	DE,PEERBT
+	LD	B,4
+FH.CMP:	LD	A,(DE)
+	CP	(HL)
+	JR	NZ,FH.RST
+	INC	HL
+	INC	DE
+	DJNZ	FH.CMP
+	JR	FH.UP
+FH.RST:	LD	A,0FFH			; peer restarted: report it once
+	LD	(LASTRX),A
+	LD	(CRASHF),A
+	XOR	A
+	LD	(TXSEQ),A
+	LD	HL,RXSPH
+	CALL	SIGNAL##
+	JR	FH.SET
+FH.1ST:	LD	A,0FFH
+	LD	(LASTRX),A
+FH.SET:	LD	HL,RBUF+6
+	LD	DE,PEERBT
+	LD	BC,4
+	LDIR
+	LD	A,0FFH
+	LD	(PEERKN),A
+FH.UP:	LD	A,0FFH
+	LD	(PEERUP),A
+	LD	A,(RBUF+1)
+	OR	A
+	RET	NZ
+	LD	A,1			; asked to answer
+	LD	(HELLOP),A
+	RET
+;
+;	TIMERS: HELLO until answered, PING after silence, peer loss
+;
+TIMERS:	LD	A,(PEERUP)
+	OR	A
+	JR	NZ,TM.UP
+	LD	DE,(HELLOT)
+	LD	BC,THELLO
+	CALL	ELAPSD
+	RET	C
+	CALL	GETTIK			; HL = now
+	LD	(HELLOT),HL
+	XOR	A
+	LD	(HELLOP),A
+	RET
+TM.UP:	LD	DE,(PINGT)
+	LD	BC,TPING
+	CALL	ELAPSD
+	RET	C
+	CALL	GETTIK
+	LD	(PINGT),HL
+	LD	A,(PINGS)
+	CP	3
+	JR	C,TM.P
+	XOR	A			; three PINGs unanswered: peer gone
+	LD	(PEERUP),A
+	LD	(PINGS),A
+	LD	(HELLOP),A
+	LD	(HELLOT),HL
+	DEC	A
+	LD	(CRASHF),A
+	LD	HL,RXSPH
+	JP	SIGNAL##
+TM.P:	INC	A
+	LD	(PINGS),A
+	LD	A,0FFH
+	LD	(PINGP),A
+	RET
+;
+;	SNDCTL: send pending control frames (caller owns TXBUSY)
+;
+SNDCTL:	LD	A,(ACKP)
+	CP	0FFH
+	JR	Z,SC.1
+	LD	A,(PEERV)
+	CP	2
+	JR	C,SC.AK			; version 1 peer: ACK at once
+	LD	DE,(ACKT)
+	LD	BC,TACKD
+	CALL	ELAPSD
+	JR	C,SC.1			; give our next DATA a chance to carry it
+SC.AK:	LD	A,(ACKP)
+	LD	D,A
+	LD	A,0FFH
+	LD	(ACKP),A
+	LD	E,F.ACK
+	LD	BC,0
+	CALL	TXFRM
+SC.1:	LD	A,(PONGP)
+	OR	A
+	JR	Z,SC.2
+	XOR	A
+	LD	(PONGP),A
+	LD	DE,F.PONG		; seq 0
+	LD	BC,0
+	CALL	TXFRM
+SC.2:	LD	A,(PINGP)
+	OR	A
+	JR	Z,SC.3
+	XOR	A
+	LD	(PINGP),A
+	LD	DE,F.PING		; seq 0
+	LD	BC,0
+	CALL	TXFRM
+SC.3:	LD	A,(HELLOP)
+	CP	0FFH
+	RET	Z
+	LD	D,A
+	LD	A,0FFH
+	LD	(HELLOP),A
+	LD	E,F.HELO
+	LD	HL,HELPL
+	LD	BC,8
+;	JP	TXFRM			; (falls through)
+;
+;	TXFRM: send one frame.  E=type, D=seq, HL=payload, BC=length
+;
+TXFRM:	LD	(TXFT),DE
+	LD	(TXFP),HL
+	LD	(TXFN),BC
+	LD	HL,0FFFFH
+	LD	A,E
+	CALL	CRCB
+	LD	A,(TXFT+1)
+	CALL	CRCB
+	LD	DE,(TXFP)
+	LD	BC,(TXFN)
+	CALL	CRCBLK
+	LD	(TXFC),HL
+	LD	A,FLAG
+	CALL	PUTRAW
+	LD	A,(TXFT)		; type
+	CALL	PUTSTF
+	LD	A,(TXFT+1)		; seq
+	CALL	PUTSTF
+	LD	HL,(TXFP)
+	LD	BC,(TXFN)
+TF.SL:	LD	A,B
+	OR	C
+	JR	Z,TF.NP
+	LD	A,(HL)
+	PUSH	HL
+	PUSH	BC
+	CALL	PUTSTF
+	POP	BC
+	POP	HL
+	INC	HL
+	DEC	BC
+	JR	TF.SL
+TF.NP:	LD	A,(TXFC+1)		; CRC, high byte first
+	CALL	PUTSTF
+	LD	A,(TXFC)
+	CALL	PUTSTF
+	LD	A,FLAG
+	JR	PUTRAW
+;
+PUTSTF:	CP	FLAG
+	JR	Z,PS.E
+	CP	ESC
+	JR	NZ,PUTRAW
+PS.E:	PUSH	AF
+	LD	A,ESC
+	CALL	PUTRAW
+	POP	AF
+	XOR	20H
+PUTRAW:	LD	E,A			; HBIOS output: AF, BC, DE, HL destroyed
+	LD	B,CIOOUT
+	LD	A,(CKTUNT)
+	LD	C,A
+	JP	HBIOS
+;
+;	CRC-16/CCITT-FALSE
+;	CRCBLK: continue HL over BC bytes at DE (DE advanced, BC = 0)
+;	CRCB:   update HL with the byte in A (B destroyed)
+;
+CRCBLK:	LD	A,B
+	OR	C
+	RET	Z
+	LD	A,(DE)
+	PUSH	BC
+	CALL	CRCB
+	POP	BC
+	INC	DE
+	DEC	BC
+	JR	CRCBLK
+;
+CRCB:	XOR	H
+	LD	H,A
+	LD	B,8
+CR.L:	ADD	HL,HL
+	JR	NC,CR.N
+	LD	A,H
+	XOR	10H
+	LD	H,A
+	LD	A,L
+	XOR	21H
+	LD	L,A
+CR.N:	DJNZ	CR.L
+	RET
+;
+	END
