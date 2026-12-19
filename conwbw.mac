@@ -11,6 +11,7 @@
 ; Edit History:
 ;
 ;12/26/20 jrl	Created CONWBW 
+;12/19/26 jrl	CONIN dispatches while it waits, so the network poll runs
 ;
 ;
 	.Z80				; for Zilog Mnuemonics
@@ -70,7 +71,11 @@ CONSTAT2:
 CONIN:
 	CALL CONSTAT
 	OR 	A
-	JR	Z,CONIN			; WAIT FOR CHAR -- **TODO CALL DELAY FUNCTION
+	JR	NZ,CONIN1
+	LD	HL,0			; NO CHAR: COURTESY DISPATCH, SO OTHER
+	CALL	DELAY##			; PROCESSES AND POLL ROUTINES (NETWORK) RUN
+	JR	CONIN
+CONIN1:
 	LD	A,0FFH
 	LD  (CHARSTORE),A	; char is used
 	LD	A,C

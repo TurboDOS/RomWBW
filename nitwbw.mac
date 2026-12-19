@@ -11,6 +11,7 @@
 ; Edit History:
 ;
 ;12/26/20 jrl	Created NITWBW based off base TurboDOS examples
+;12/19/26 jrl	Call TIKNIT (TIKWBW) for the system tick
 ;
 ;
 	.Z80				; for Zilog Mnuemonics
@@ -25,6 +26,7 @@ HDWNIT::
 	CALL	BNKNIT##		; initialize bank 1 pointers
 	CALL	SPINIT##		; initialize serial/parallel driver
 	CALL	RTCNIT##		; initialize RTC driver
+	CALL	TIKNIT##		; system tick from the HBIOS timer (TIKWBW)
 ;
 	CALL	DSKINA##		; initialize disk driver A:
 	CALL	DSKINB##		; initialize disk driver B:
