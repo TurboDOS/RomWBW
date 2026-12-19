@@ -12,6 +12,7 @@
 ;
 ;12/26/20 jrl	Created CONWBW 
 ;12/19/26 jrl	CONIN dispatches while it waits, so the network poll runs
+;		CONSTAT1/2 renamed: M80 keeps only 6 characters of a name
 ;
 ;
 	.Z80				; for Zilog Mnuemonics
@@ -49,19 +50,19 @@ CONSTAT:
 	LD	BC,0200H	; ROMWBW -- CIOIST
 	CALL 0FFF0H
 	CP	0		
-	JP 	NZ,CONSTAT1
+	JP 	NZ,CSTAT1
 	LD	A,(CHARSTORE)	; SEE IF CHARACTER STORED AWAY ALREADY
 	CP	0FFH
-	JP 	NZ,CONSTAT2		; CHAR STORED
+	JP 	NZ,CSTAT2		; CHAR STORED
 	XOR	A 				; NO CHAR
 	RET
 	
-CONSTAT1:
+CSTAT1:
 	LD	BC,00			; CIOIN
 	CALL 0FFF0H
 	LD	A,E
 	LD 	(CHARSTORE),A 	; STORE CHAR
-CONSTAT2:
+CSTAT2:
 	LD	C,A				; TurboDOS wants char in CHAR
 	LD	A,0FFH			; have char
 	RET
