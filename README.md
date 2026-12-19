@@ -13,7 +13,7 @@ calls, so one set of modules works on every RomWBW board.
 | `nitwbw.mac` | Hardware initialisation (HDWNIT) |
 | `conwbw.mac` | Console driver: the HBIOS console unit |
 | `dskwbw.mac` | Disk driver: HBIOS disk units |
-| `bnkwbw.mac` | Bank-select driver: HBIOS banks |
+| `bnkwbw.mac` | Bank-select driver (SELBNK, BNKNIT) for a banked system: HBIOS banks |
 | `somwbw.mac` | Sign-on message area |
 | `debugwbw.mac` | Debug output routines (DEBUGM, DEBUGH, ...) |
 | `tikwbw.mac` | System tick from the HBIOS timer, clock set from the HBIOS RTC |
@@ -21,6 +21,8 @@ calls, so one set of modules works on every RomWBW board.
 | `wbwload.gen/.par` | Loader OSLOAD |
 | `wbwsgl.gen/.par` | Single-user system, local disks only |
 | `wbwnet.gen/.par` | Network master: local disks plus the drives of tdfsd |
+| `wbwbnk.gen/.par` | The same network master, banked: about 61K TPA instead of 31K |
+| `tools/sysmove.py` | Makes a banked .SYS file loadable by OSLOAD, see below |
 | `docs/sc126-w5500.md` | Plan for phase 2: a W5500 Ethernet module on the SC126 |
 | `docs/simh-test.md`, `docs/simh/` | Running WBWNET against tdfsd in SIMH AltairZ80 |
 
@@ -36,7 +38,88 @@ GEN WBWNET.SYS ;UF8D0
 
 `;UF8D0` keeps the system below F8D0. DSKWBW uses F8ED-FAEC as its sector
 buffer and the HBIOS proxy sits at FE00. WBWNET has no bank manager, so it
-is built without `;K`. Copy the .SYS file to OSMASTER.SYS for OSLOAD.
+is built without `;K`. Copy the .SYS file to OSMASTER.SYS for OSLOAD. The
+banked system, WBWBNK, is built differently: see "Banked memory".
+
+## Banked memory (WBWBNK)
+
+WBWBNK is WBWNET with the TurboDOS bank manager. The OS moves into its own
+32K bank and a program gets nearly all of the 64K address space:
+
+| | WBWNET | WBWBNK |
+|---|---|---|
+| Top of the TPA (address in 0006) | 7DF7 | F4FD |
+| `BUFFERS` "Memory Available" | 31,991 | 62,461 |
+
+These figures are from the lab systems (SIMH and the SC126 in
+EmulatorKit), which have the same modules as WBWNET. MBASIC starts with
+37,167 bytes free on WBWBNK.
+
+### How it is laid out
+
+BNKWBW uses the banks that RomWBW's own banked CP/M 3 uses, and switches
+them the same way, through the HBIOS proxy entry HB_BNKSEL (FFF3):
+
+| TurboDOS | HBIOS bank | Holds |
+|---|---|---|
+| bank 0 | the bank OSLOAD runs in, BID_USR (normally 8E) | the OS, 1273-7FFF, and its disk buffers below that |
+| bank 1 | BID_USR - 1, BID_AUX (normally 8D) | the TPA, 0100-7FFF |
+| common | 8000-FFFF, not switched | the rest of the TPA up to F4FF, then the ?BANK? and ?PAGE? parts of the OS up to F8D0, DSKWBW's buffer, the HBIOS proxy |
+
+RomWBW switches only the low 32K, so the system is generated with
+`;K8000`. At start-up BNKNIT reads the banks from HBIOS (SYSGET BNKINFO),
+checks that bank 1 is above the HBIOS bank, and copies page zero (the
+RST 08 and interrupt vectors) from bank 0 into bank 1 with HB_BNKCPY, as
+CP/M 3 does. It prints `Banked: OS bank 8E H, TPA bank 8D H`. The patch
+point `BNKTPA` picks another HBIOS bank for the TPA (0 = BID_USR - 1). The
+banks below BID_AUX are RAM disk banks, so don't make the RAM disk bigger
+than the default on a board that runs WBWBNK.
+
+SELBNK keeps every register but A, and the flags. The HBIOS entries it uses
+(FFE0 HB_CURBNK, FFE4/FFE7 the copy banks, FFF0/FFF3/FFF6) are at the same
+addresses from RomWBW 2.9.0 through the current 3.7 development builds.
+HB_BNKSEL is only OUT instructions, so a bank switch doesn't go through
+the HBIOS dispatcher.
+
+### Building it
+
+```
+M80 =BNKWBW
+GEN WBWBNK.SYS ;K8000 ;UF8D0
+```
+
+on a Linux machine:
+
+```
+python3 tools/sysmove.py WBWBNK.SYS OSMASTER.SYS
+```
+
+The module list differs from WBWNET in three places: BNKMGR in place of
+FASLOD (BNKMGR has the banked local loader), BNKREQ in place of NETLOD (the
+banked NETLOD, NETRDF and NETWRF), and BNKWBW.
+
+**Why sysmove.py.** A .SYS file starts with its load address and length,
+and OSLOAD reads the image to that address and jumps to it. The banked OS
+starts at 1273, which is inside OSLOAD itself (0100-2E00), so OSLOAD would
+overwrite itself as it read the file. sysmove.py puts the image just above
+its own end (8400-F56C) behind a 14-byte stub that moves it down to 1273 and
+jumps there. OSLOAD is unchanged, and it still doesn't test or clear
+memory.
+
+You can keep the non-banked system next to it: copy WBWNET.SYS to, for
+example, OSNONBNK.SYS and boot it with `OSLOAD OSNONBNK.SYS`.
+
+### Limits
+
+* The OS's disk buffers and other dynamic memory share bank 0 with the OS,
+  below 1273: about 4K. NMBUFS 4 with BUFSIZ 2 fits.
+* Drivers that move data straight to a program's buffer must only do so in
+  bank 0 or common memory (TurboDOS implementor's guide, "Bank-Select
+  Driver"). DSKWBW goes through its buffer at F8ED, so it is fine.
+* Any interrupt handler has to work whichever bank is selected. With
+  RomWBW the HBIOS handles the interrupts: in IM1 through the vector in page
+  zero, which BNKNIT copies into bank 1, and in IM2 (Z180) through vectors
+  in common memory.
 
 ## Using tdfsd drives (WBWNET)
 
