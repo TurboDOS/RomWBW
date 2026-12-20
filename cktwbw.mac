@@ -9,7 +9,7 @@
 ;
 ;	The serial line is any RomWBW HBIOS character unit (SIO, ACIA,
 ;	Z180 ASCI, 16550 UART, ...), so the driver has no port addresses
-;	of its own.  It speaks the tdfsd link protocol, version 2
+;	of its own.  It speaks the tdfsd link protocol, version 3
 ;	(tdfsd docs/link-protocol.md): byte-stuffed frames with a CRC-16,
 ;	stop-and-wait DATA/ACK with the ACK carried in DATA, HELLO with a
 ;	boot id, and PING after 2 seconds of silence.  It is a Z80 port of
@@ -34,7 +34,11 @@
 ;	  CKTCFG  HBIOS line config for CIOINIT, 0 = leave the unit as
 ;	          RomWBW set it  (default 3983H = 115200 8N1, DTR, RTS)
 ;	  PEERAD  network address of tdfsd           (default 0101H)
-;	  HELNOD  our own network address, as in CKTAST (default 0100H)
+;	  HELNOD  our own network address (default 0100H).  0100H asks
+;	          tdfsd for a node, which the driver then puts in its
+;	          CKTAST entry; any other value is claimed as our node
+;	          and should match CKTAST.  See tdfsd docs/link-protocol.md,
+;	          "Addressing".
 ;
 ; Version date: 12/19/26
 ;
@@ -43,6 +47,8 @@
 ;12/19/26 jrl	Created CKTWBW from the tdfsd 8086 driver CKTSER.A
 ;12/19/26 jrl	Hold one more DATA while the slot is full, instead of
 ;		dropping it and waiting 500 ms for the peer to resend
+;12/20/26 jrl	Protocol version 3: ask tdfsd for a node or claim HELNOD,
+;		and report UNREACH as a crash of that node
 ;
 	.Z80				; for Zilog mnemonics
 ;
@@ -64,6 +70,7 @@ F.ACK	EQU	2
 F.HELO	EQU	3
 F.PING	EQU	4
 F.PONG	EQU	5
+F.UNRE	EQU	6			; UNREACH: a node tdfsd cannot reach
 ;
 TACKD	EQU	2			; ticks an ACK may wait to ride on DATA
 TMORTX	EQU	25			; ticks to wait for an ACK (500 ms)
@@ -82,8 +89,11 @@ CKTCFG::DW	3983H			; patch: line config, 0 = leave
 RXSPIN::DB	20			; patch: status checks for the next byte of a burst
 PEERAD::DW	0101H			; patch: address of tdfsd
 ;
-HELPL:	DB	2,0			; HELLO payload: version 2, flags 0
-HELNOD::DW	0100H			; patch: our address in HELLO
+HELPL:	DB	3,0			; HELLO payload: version 3, flags
+HELNOD::DW	0100H			; patch: our address in HELLO;
+					; 0100H = ask tdfsd for a node
+NODEOK:	DB	0			; 0FFH = our node is settled
+CRASHN:	DW	0			; node to report crashed, 0 = tdfsd
 MYBOOT:	DW	0,0			; our boot id
 ;
 RXSPH:	DW	0			; message-received semaphore
@@ -172,6 +182,17 @@ IN.NC:	LD	HL,RTCBUF		; boot id: RTC time, timer ticks and R
 	LD	(PINGT),HL
 	XOR	A
 	LD	(HELLOP),A		; first HELLO goes out on the first poll
+	LD	HL,(HELNOD)		; built with a node of our own?
+	LD	DE,0100H
+	OR	A
+	SBC	HL,DE
+	JR	NZ,IN.CL
+	LD	A,2			; no: ask tdfsd for one
+	LD	(HELPL+1),A
+	JR	IN.NI
+IN.CL:	LD	A,0FFH			; yes: claim it
+	LD	(NODEOK),A
+IN.NI:
 	LD	DE,POLND
 	CALL	LNKPOL##
 	RET
@@ -200,8 +221,16 @@ RECV:	PUSH	DE
 	JR	Z,RV.M
 	XOR	A
 	LD	(CRASHF),A
-	LD	DE,(PEERAD)
+	LD	DE,(CRASHN)		; a node tdfsd reported (UNREACH)
+	LD	(CRASHN),A		; A = 0
+	LD	(CRASHN+1),A
 	DEC	A			; A = 0FFH
+	PUSH	AF
+	LD	A,D
+	OR	E
+	JR	NZ,RV.CR
+	LD	DE,(PEERAD)		; else tdfsd itself
+RV.CR:	POP	AF
 	RET
 RV.M:	LD	A,(SLOTF)
 	OR	A
@@ -252,15 +281,23 @@ SEND:	LD	HL,4			; skip the linkage
 	LD	(TXMSG),HL
 	CALL	GETTIK			; wait up to 3 s for the peer
 	LD	(TXSTRT),HL
-SD.PU:	LD	A,(PEERUP)
+SD.PU:	LD	A,(PEERUP)		; and for our node: NETREQ stamps
+	OR	A			; it into every request
+	JR	Z,SD.PW
+	LD	A,(NODEOK)
 	OR	A
 	JR	NZ,SD.UP
-	LD	DE,(TXSTRT)
+SD.PW:	LD	DE,(TXSTRT)
 	LD	BC,TPEER
 	CALL	ELAPSD
-	JR	NC,SNDF0
+	JR	NC,SD.TO
 	CALL	YIELD
 	JR	SD.PU
+SD.TO:	LD	A,(PEERUP)		; time is up: no peer, no send
+	OR	A
+	JP	Z,SNDF0
+	LD	A,0FFH			; no node given: stay a private link
+	LD	(NODEOK),A
 SD.UP:	LD	HL,TXMX
 	CALL	WAIT##
 	XOR	A
@@ -518,6 +555,8 @@ FRAMIN:	LD	A,(RLEN)
 	JR	Z,FACK
 	CP	F.HELO
 	JP	Z,FHELLO
+	CP	F.UNRE
+	JP	Z,FUNRE
 	CP	F.PING
 	RET	NZ
 	LD	A,0FFH
@@ -618,6 +657,19 @@ FHELLO:	LD	A,(RLEN)		; type, seq, 8 payload bytes, CRC
 	RET	C
 	LD	A,(RBUF+2)		; peer protocol version
 	LD	(PEERV),A
+	CP	3			; version 3: our node follows the boot id
+	JR	NC,FH.V3
+	LD	A,0FFH			; older tdfsd: no nodes, private link
+	LD	(NODEOK),A
+	JR	FH.NN
+FH.V3:	LD	A,(RLEN)
+	CP	14
+	JR	C,FH.NN
+	LD	HL,(RBUF+10)
+	LD	A,H
+	OR	L
+	CALL	NZ,SETNOD
+FH.NN:
 	LD	A,(PEERKN)
 	OR	A
 	JR	Z,FH.1ST
@@ -656,6 +708,61 @@ FH.UP:	LD	A,0FFH
 	RET	NZ
 	LD	A,1			; asked to answer
 	LD	(HELLOP),A
+	RET
+;
+;	FUNRE: UNREACH from tdfsd: report that node to TurboDOS as crashed,
+;	so a request waiting on it ends.  One report at a time.
+;
+FUNRE:	LD	A,(RLEN)
+	CP	6
+	RET	C
+	LD	A,(CRASHF)
+	OR	A
+	RET	NZ
+	LD	HL,(RBUF+2)
+	LD	(CRASHN),HL
+	LD	A,0FFH
+	LD	(CRASHF),A
+	LD	HL,RXSPH
+	JP	SIGNAL##
+;
+;	SETNOD: tdfsd gave us node HL.  Put it in our CKTAST entry, where
+;	NETREQ takes our address from, and in HELLO: later HELLOs claim it,
+;	so we keep it when tdfsd restarts.
+;
+SETNOD:	LD	(HELNOD),HL
+	LD	A,(HELPL+1)
+	AND	0FDH
+	LD	(HELPL+1),A
+	EX	DE,HL			; DE = node
+	LD	HL,CKTAST##
+	LD	A,(NMBCKT##)
+	LD	B,A
+SN.L:	PUSH	HL
+	INC	HL			; the driver word of the entry
+	INC	HL
+	LD	A,(HL)
+	INC	HL
+	LD	H,(HL)
+	LD	L,A
+	PUSH	DE
+	LD	DE,CKTDR@
+	OR	A
+	SBC	HL,DE
+	POP	DE
+	POP	HL
+	JR	NZ,SN.N
+	LD	(HL),E			; ours: our address
+	INC	HL
+	LD	(HL),D
+	DEC	HL
+SN.N:	INC	HL
+	INC	HL
+	INC	HL
+	INC	HL
+	DJNZ	SN.L
+	LD	A,0FFH
+	LD	(NODEOK),A
 	RET
 ;
 ;	TIMERS: HELLO until answered, PING after silence, peer loss
