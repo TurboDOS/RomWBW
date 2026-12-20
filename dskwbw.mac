@@ -566,6 +566,13 @@ SLCOFF:	LD	A,(IX+PDRDRV)
 	AND	0FH
 	LD	E,A			; E = slice
 	LD	(SLCNO),A
+	PUSH	DE
+	LD	BC,0F100H		; SYSVER: D = major<<4 | minor
+	CALL	HBIOS
+	LD	A,D
+	POP	DE
+	CP	35H			; EXT_SLICE added in HBIOS 3.5; older ROMs PANIC on E0H
+	JR	C,SO.L0
 	LD	B,0E0H			; EXT_SLICE
 	CALL	HBIOS
 	OR	A
@@ -588,7 +595,7 @@ SO.LEG:	CP	ERANGE			; slice past the end of the disk
 	SCF
 	RET	Z
 	; HBIOS without EXT_SLICE: hd512 slices from LBA 0
-	LD	HL,0
+SO.L0:	LD	HL,0
 	LD	DE,0
 	LD	BC,SPS512
 	LD	A,(SLCNO)
