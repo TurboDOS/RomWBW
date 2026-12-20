@@ -18,12 +18,14 @@ calls, so one set of modules works on every RomWBW board.
 | `debugwbw.mac` | Debug output routines (DEBUGM, DEBUGH, ...) |
 | `tikwbw.mac` | System tick from the HBIOS timer, clock set from the HBIOS RTC |
 | `cktwbw.mac` | Network circuit driver to tdfsd over an HBIOS serial unit |
+| `cktw55.mac` | Network circuit driver to tdfsd over Ethernet: a WIZnet W5500 on a Z180's CSIO (SC126) |
 | `wbwload.gen/.par` | Loader OSLOAD |
 | `wbwsgl.gen/.par` | Single-user system, local disks only |
 | `wbwnet.gen/.par` | Network master: local disks plus the drives of tdfsd |
 | `wbwbnk.gen/.par` | The same network master, banked: about 61K TPA instead of 31K |
+| `w55net.gen/.par`, `w55bnk.gen/.par` | WBWNET and WBWBNK for an SC126 with a W5500: CKTW55 instead of CKTWBW |
 | `tools/sysmove.py` | Makes a banked .SYS file loadable by OSLOAD, see below |
-| `docs/sc126-w5500.md` | Plan for phase 2: a W5500 Ethernet module on the SC126 |
+| `docs/sc126-w5500.md` | Phase 2: a W5500 Ethernet module on the SC126 (CKTW55) |
 | `docs/simh-test.md`, `docs/simh/` | Running WBWNET against tdfsd in SIMH AltairZ80 |
 
 The modules are assembled with Microsoft M80 and linked with the TurboDOS
@@ -154,6 +156,13 @@ these in `wbwnet.par`:
 | `HELNOD` | (0100) | Our own address, the same as in CKTAST |
 | `RXSPIN` | 20 | Status checks CKTWBW makes for the next byte of a frame before it gives up the poll. This only matters for a polled UART without a FIFO |
 
+When TurboDOS has not yet taken the last message, CKTWBW holds one more
+DATA frame without acknowledging it, and acknowledges it when the slot
+frees. tdfsd waits for each ACK before it sends again, so one is enough.
+Before this, such a frame was dropped and tdfsd sent it again after 500
+ms, which on the SC126 happened to about every second frame of a file
+transfer. A 11 KB COPY from tdfsd now takes 10 seconds instead of 19.
+
 The board needs a running HBIOS system timer (50 Hz), which CKTWBW and
 TIKWBW use for timing. RomWBW starts it on most boards. You can check it
 with the RomWBW `TIMER` command.
@@ -206,6 +215,39 @@ pass `fsck.cpm`.
 
 See [docs/simh-test.md](docs/simh-test.md).
 
-## Phase 2: SC126 with a W5500
+## Phase 2: SC126 with a W5500 (CKTW55)
 
-See [docs/sc126-w5500.md](docs/sc126-w5500.md).
+CKTW55 is CKTWBW for Ethernet: a WIZnet W5500 on the Z180's clocked
+serial port (CSIO), selected by RTC latch bit 3, which is the SC126's
+second SD card select. The W5500 runs one UDP socket, and every datagram
+holds one tdfsd Ethernet frame. tdfsd takes them on its `ether = udp:`
+port, needs no change and no root rights, and can be on another subnet.
+
+Build `W55NET.SYS` (non-banked) or `W55BNK.SYS` (banked) the same way as
+WBWNET and WBWBNK, with `M80 =CKTW55` in place of `M80 =CKTWBW`. Set the
+addresses in `w55net.par` or `w55bnk.par`:
+
+| Patch | Default | Meaning |
+|---|---|---|
+| `W5MAC` | 02,00,54,44,01,26 | Our Ethernet address. Give every board its own |
+| `W5IP` | 192.168.0.126 | Our IP address |
+| `W5MASK` | 255.255.255.0 | Subnet mask |
+| `W5GW` | 192.168.0.1 | Gateway, for a tdfsd on another subnet |
+| `W5PORT` | (1B64) = 7012 | Our UDP port |
+| `PEERIP` | 192.168.0.22 | tdfsd's IP address |
+| `PEERPT` | (1B63) = 7011 | tdfsd's UDP port |
+| `PEERAD`, `HELNOD` | (0101), (0100) | As in CKTWBW |
+| `W5LAT` | 2D | The RTC latch value HBIOS leaves between its calls (I2C SCL, both SD selects off, DS1302 idle) |
+| `W5CSB` | 08 | The latch bit that selects the W5500, active low |
+| `W5CNTR`, `W5RTC` | 0CA, 0C | CSIO CNTR port (TRDR is the next) and RTC latch port |
+
+On the Linux side, tdfsd listens on the UDP port:
+
+```
+ether = udp:0.0.0.0:7011
+```
+
+This has been tested only in EmulatorKit, which got a W5500 model for it
+(the TurboDOS lab, `EmulatorKit` branch `lab-w5500`), not yet on a real
+SC126. See [docs/sc126-w5500.md](docs/sc126-w5500.md) for the wiring and
+what to check on real hardware.
