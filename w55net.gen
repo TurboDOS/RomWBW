@@ -1,0 +1,42 @@
+;=====================================================
+;   TURBODOS 1.43 FOR ROMWBW Z80 SBC WITH TDFSD
+;   Network master: local HBIOS disks plus the
+;   drives and printers of tdfsd over Ethernet
+;   (Z180 board with a WIZnet W5500 on the CSIO)
+;=====================================================
+;
+;	===================================
+;	     STANDARD TURBODOS MODULES
+;	===================================
+;
+STDMASTR	; STANDARD NETWORK MASTER (FULL DISPATCHER)
+FASLOD		; NON-BANKED PROGRAM LOAD
+NETREQ		; MAKE REQUESTS OF OTHER SYSTEMS (TDFSD)
+MSGFMT		; NEEDED BY NETREQ
+NETLOD		; LOAD PROGRAMS FROM REMOTE DRIVES
+NITWBW		; INIT CODE
+RTCNUL
+PATCH		; PATCH MODULE
+;
+;	===================================
+;	          CONSOLE DRIVERS
+;	===================================
+;
+CONWBW		; CONSOLE DRIVER
+DEBUGWBW
+SOMWBW
+;
+;	===================================
+;	    HARDWARE DEPENDENT DRIVERS
+;	===================================
+;
+TIKWBW		; SYSTEM TICK FROM THE HBIOS TIMER
+CKTW55		; CIRCUIT DRIVER TO TDFSD OVER THE W5500 (CKTDRA)
+;
+;	===================================
+;	      DISK RELATED MODULES
+;	===================================
+;
+DSKWBW
+;
+;	*** END OF GEN FILE ***
