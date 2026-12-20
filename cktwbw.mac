@@ -41,6 +41,8 @@
 ; Edit History:
 ;
 ;12/19/26 jrl	Created CKTWBW from the tdfsd 8086 driver CKTSER.A
+;12/19/26 jrl	Hold one more DATA while the slot is full, instead of
+;		dropping it and waiting 500 ms for the peer to resend
 ;
 	.Z80				; for Zilog mnemonics
 ;
@@ -100,6 +102,11 @@ RXSPN:	DB	0			; status checks left before the poll ends
 RBUF:	DS	MAXRX+4			; frame being received (unstuffed)
 SLOTF:	DB	0			; 0FFH = SLOT holds a message
 SLOT:	DS	MAXRX			; message for the circuit process
+PENDF:	DB	0			; 0FFH = PEND holds a message
+PNDSEQ:	DB	0			; its seq
+PNDNW:	DB	0			; its seq byte as received
+PEND:	DS	MAXMSG			; next message, held unacknowledged
+					; while SLOT is full
 LASTRX:	DB	0FFH			; seq of last DATA accepted, 0FFH = none
 TXSEQ:	DB	0			; our DATA sequence bit
 ACKED:	DB	0			; 0FFH = current DATA acknowledged
@@ -215,6 +222,24 @@ RV.C:	OR	A
 	LDIR
 RV.E:	XOR	A
 	LD	(SLOTF),A
+	LD	A,(PENDF)		; a message held back?
+	OR	A
+	RET	Z
+	LD	HL,PEND			; it takes the slot, and its ACK goes out
+	LD	DE,SLOT
+	LD	BC,MAXMSG
+	LDIR
+	XOR	A
+	LD	(PENDF),A
+	DEC	A
+	LD	(SLOTF),A
+	LD	A,(PNDSEQ)
+	LD	(LASTRX),A
+	LD	(ACKP),A
+	LD	A,(PNDNW)
+	LD	(ACKNW),A
+	CALL	ACKSET
+	XOR	A
 	RET
 ;
 ;	Send: frame the message, wait for its ACK, retry
@@ -533,10 +558,7 @@ FD.SQ:	LD	A,D			; bit 5: more DATA queued, ACK at once
 	SBC	HL,DE
 	LD	(ACKT),HL
 	RET
-FD.NEW:	LD	A,(SLOTF)
-	OR	A
-	RET	NZ			; no room: no ACK, the peer retries
-	LD	A,(RLEN)
+FD.NEW:	LD	A,(RLEN)
 	SUB	4			; payload length
 	CP	11
 	RET	C
@@ -547,6 +569,9 @@ FD.NEW:	LD	A,(SLOTF)
 	CP	C
 	RET	NZ
 	LD	B,0
+	LD	A,(SLOTF)
+	OR	A
+	JR	NZ,FD.PND
 	LD	HL,RBUF+2
 	LD	DE,SLOT
 	LDIR
@@ -555,7 +580,10 @@ FD.NEW:	LD	A,(SLOTF)
 	LD	A,(RBUF+1)
 	LD	(LASTRX),A
 	LD	(ACKP),A
-	CALL	GETTIK			; a version 2 peer gets it on our
+;
+;	ACKSET: time the ACK set in ACKP, and signal the circuit process
+;
+ACKSET:	CALL	GETTIK			; a version 2 peer gets it on our
 	LD	A,(ACKNW)		; next DATA, unless it has more to send
 	AND	20H
 	JR	Z,FD.AT
@@ -565,6 +593,25 @@ FD.NEW:	LD	A,(SLOTF)
 FD.AT:	LD	(ACKT),HL
 	LD	HL,RXSPH
 	JP	SIGNAL##
+;
+;	The slot is still full (the peer sends faster than TurboDOS takes
+;	the messages): hold this one, without an ACK, until RECV empties
+;	the slot.  The peer waits for that ACK, so no more than one is
+;	ever held, and a resend of the held one is ignored.
+;
+FD.PND:	LD	A,(PENDF)
+	OR	A
+	RET	NZ
+	LD	HL,RBUF+2
+	LD	DE,PEND
+	LDIR
+	LD	A,(RBUF+1)
+	LD	(PNDSEQ),A
+	LD	A,(ACKNW)
+	LD	(PNDNW),A
+	LD	A,0FFH
+	LD	(PENDF),A
+	RET
 ;
 FHELLO:	LD	A,(RLEN)		; type, seq, 8 payload bytes, CRC
 	CP	12
@@ -594,7 +641,9 @@ FH.RST:	LD	A,0FFH			; peer restarted: report it once
 	JR	FH.SET
 FH.1ST:	LD	A,0FFH
 	LD	(LASTRX),A
-FH.SET:	LD	HL,RBUF+6
+FH.SET:	XOR	A			; a message held from before is stale
+	LD	(PENDF),A
+	LD	HL,RBUF+6
 	LD	DE,PEERBT
 	LD	BC,4
 	LDIR
