@@ -128,9 +128,6 @@ How they depend on each other:
   emu2-cpm86-TurboDOS. Use a build from its default branch `local/cpm86`:
   older emus lack fixes the builds need (C-152 parse leaves DX at the end of
   the name, needed for GEN options under TZ80).
-* The TurboDOS distribution itself (.O, .REL, .CMD, .COM, STDSLAVE.PKG) is
-  not in any of these repositories and must not be committed: it is not ours
-  to publish.
 
 ## The lab (John's machine)
 
