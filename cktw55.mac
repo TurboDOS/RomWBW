@@ -1187,6 +1187,8 @@ XF.RD:	LD	A,B
 XF.E:	CALL	CSWAIT			; last bit out
 	LD	A,(W5LAT)		; deselect
 	CALL	LATCH
+	LD	A,0FFH			; leave TXS (MOSI) high for HBIOS SD0
+	CALL	PUTB
 	CALL	CSWAIT
 	LD	A,(OLDCN)		; CSIO speed (and EIE) back
 	AND	47H
