@@ -60,6 +60,44 @@ revert or force-push on your own.
 6. Report failures as they are. Never skip, weaken or delete a test to make
    it pass, and never write "verified" about something you didn't run.
 
+## Read the TurboDOS manuals first (required)
+
+Before you plan any code, read what the TurboDOS manuals say about the
+part you are changing, starting with the Implementor's Guide. TurboDOS
+already decides where most things belong: which module, which driver
+entry, which message. A plan made from memory, or from how other systems
+work, puts things in the wrong place. Example: a plan put the slave
+download in the wrong place, while the Implementor's Guide (chapter 5,
+"Driver Interface") makes failure recovery and the download the circuit
+driver's job, and the CompuPro master circuit driver MCNCPS (TurboDOS86
+`MCNCPS.A`) shows how it is done.
+
+Say in your plan, and in the pull request, which chapters you read. If
+the manuals and existing code disagree, tell John before you pick one.
+
+Where to find them (Markdown, converted from the original manuals, with
+the 1.43 release updates):
+
+| Where you run | Path |
+|---|---|
+| nexus2 (John's machine, the lab) | `/home/jrl/turbodos_docs/markdown/` (the current copy; `pdf/` and `docx/` next to it) |
+| A cloud session in John's TurboDOS project | `/mnt/project-files/turbodos_markdown/` (a copy from 2026-12-18; nexus2 may be newer) |
+| Anywhere else | not in any repository yet: ask John for a copy before you plan, rather than plan without it |
+
+What to read:
+
+| Manual (folder) | Read it for |
+|---|---|
+| 8086 Implementor's Guide (`8086-implementors-guide/`) | architecture, system generation (TLINK, .GEN/.PAR), coding conventions, the driver interface (console, disk, circuit, download), the sample drivers |
+| Z80 Implementor's Guide (`z80-implementors-guide/`) | the same for Z80 (GEN, M80 drivers): RomWBW work |
+| 8086 and Z80 Programmer's Guides | file system, C-functions and T-functions, TASM, TLINK, TBUG |
+| User's Guide (`users-guide/`) | commands and what the user sees |
+| TurboDOS/PC Guide (`turbodos-pc-guide/`) | TurboDOS/PC and its network driver: tpcnet work |
+| `release-1.43-bulletin.md` | what 1.43 changed (T-functions 44-49 and more) |
+
+The module sources in TurboDOS86 (8086) and TurboDOS_Z80 show how the
+shipped system does what the manuals describe.
+
 ## Layout
 
 | Path | What it is |
