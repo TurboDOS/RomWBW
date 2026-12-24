@@ -1,4 +1,4 @@
-; TurboDOS 1.43 for RomWBW in SIMH AltairZ80: altairz80 turbodos.sim
+; TurboDOS 1.44 for RomWBW in SIMH AltairZ80: altairz80 turbodos.sim
 ; The disk boots by itself. Leave SIMH with Ctrl-E, then "exit".
 set cpu z80
 set cpu noaltairrom

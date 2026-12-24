@@ -1,4 +1,4 @@
-TurboDOS 1.43 for Z80 RomWBW computers, standalone
+TurboDOS 1.44 for Z80 RomWBW computers, standalone
 ==================================================
 
 START IN SIMH
@@ -6,14 +6,17 @@ START IN SIMH
 
   Needs AltairZ80 from open-simh (github.com/open-simh/simh). The files
   turbodos.sim, turbodos-z80.img and SBC_simh.rom belong in one directory.
-  SBC_simh.rom is RomWBW for the SIMH SBC. Ctrl-E, then "exit", leaves SIMH.
+  SBC_simh.rom is RomWBW for the SIMH SBC, by Wayne Warthen, under the GNU
+  AGPL version 3 (github.com/wwarthen/RomWBW; our settings are in
+  docs/simh/SBC_simh_tdfs.asm of github.com/TurboDOS/RomWBW).
+  Ctrl-E, then "exit", leaves SIMH.
 
 START ON A REAL BOARD
   Write turbodos-z80.img to a disk or card and type the number of its
   RomWBW disk unit at the "Boot" prompt. The systems on the disk expect
   unit 2. For another unit (an SD card on the SC126 is 4) change DSKAST in
   WBWSA.PAR, WBWSAB.PAR and WBWSALD.PAR and rebuild, in SIMH for example.
-  This has not been tried on a real board.
+  This disk has not been tried on a real board yet.
 
 DRIVES
   A:  system disk, every TurboDOS command. They run from any user area.
@@ -50,5 +53,9 @@ THE SYSTEMS IN USER 4
   The banked systems go through SYSMOVE (WBWSABM.SYS is the result), or
   OSLOAD can't load them. WBWBOOT puts the loader in the boot tracks.
 
-M80.COM is Microsoft's MACRO-80. DATE and DIR of 1.43 show the year 2026
-as "<6".
+CHANGED FROM 1.43
+  No serial numbers, DATE and DIR with the right year after 1999, and patch
+  1.43-01 is in FILMGR: don't put it in a .PAR file. LOGON and LOGOFF are
+  those of 1986 and have the old year problem.
+
+M80.COM is Microsoft's MACRO-80. Sources: github.com/TurboDOS

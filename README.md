@@ -1,10 +1,24 @@
 # RomWBW
 Distribution of TurboDOS for RomWBW based SBCs
 
-TurboDOS 1.43 (Z80) drivers for single-board computers that run
+TurboDOS 1.44 (Z80) drivers for single-board computers that run
 [RomWBW](https://github.com/wwarthen/RomWBW): RC2014, SC126 and the other
 boards it supports. The drivers do all their I/O through RomWBW HBIOS
 calls, so one set of modules works on every RomWBW board.
+
+## Release 1.44
+
+TurboDOS 1.44 for RomWBW is ready to run as a bootable disk for the SIMH
+simulator, with every source and command files that rebuild it on the disk:
+[turbodos-1.44-z80-simh.zip](https://github.com/TurboDOS/TurboDOS_Z80/blob/main/images/turbodos-1.44-z80-simh.zip)
+in [TurboDOS_Z80](https://github.com/TurboDOS/TurboDOS_Z80). `README.TXT` in
+it says how to start. How the disk is made: [release/README.md](release/README.md).
+
+The drivers here ran on a real SC126 in December 2026 with TurboDOS 1.43,
+banked and non-banked, with local disks and Ethernet. 1.44 has run in SIMH only.
+
+The `.par` files are for the 1.44 modules: patch 1.43-01 is commented out in
+them, because `FILMGR` has it. The `.REL` files of 1986 still need it.
 
 ## Files
 

@@ -66,7 +66,7 @@ def boot_tracks(loader):
                            6, 20, 0x36, 0, 0x23, 0x10, 0xFB, 0xAF, 0x32, 0x80, 0, 0xC3, 0, 1])
     rec = bytearray(512)
     rec[384:386] = b'\x5a\xa5'
-    rec[480:] = struct.pack('<BHBBBB16sBHHHH', 0, 0, 1, 0x43, 0, 0, b'TurboDOS Z80    ', 0x24, 0,
+    rec[480:] = struct.pack('<BHBBBB16sBHHHH', 0, 0, 1, 0x44, 0, 0, b'TurboDOS Z80    ', 0x24, 0,
                             0x100, 0x100 + len(prog), 0x100 + len(loader))
     if len(prog) > RESERVED - 3 * 512:
         sys.exit('the loader does not fit in the boot tracks')

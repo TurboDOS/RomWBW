@@ -245,7 +245,7 @@ STUB:	LD	HL,FCB1
 ;
 RTAIL:	DB	0			; not write protected
 	DW	0			; updates
-	DB	1,43H,0,0		; version
+	DB	1,44H,0,0		; version
 	DB	'TurboDOS Z80    $'
 	DW	0
 	DW	100H			; load address
