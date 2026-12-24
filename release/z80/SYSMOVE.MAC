@@ -1,0 +1,281 @@
+	TITLE	SYSMOVE - make a banked TurboDOS .SYS loadable by OSLOAD
+;
+;	SYSMOVE.MAC
+;	Lodden Services, LLC
+;
+;	SYSMOVE infile.SYS outfile.SYS
+;
+;	The same as tools/sysmove.py, as a command that runs under TurboDOS
+;	(and under TZ80), so that a banked system can be rebuilt without
+;	another machine.  The output is byte for byte that of sysmove.py.
+;
+;	A .SYS file is: load address, length, image.  A banked system loads
+;	at about 1273H, inside OSLOAD.  The output loads just below TOP and
+;	moves itself down:
+;
+;	    JP stub   image   stub: LD HL,image  LD DE,linked  LD BC,length
+;				    LDIR  JP linked
+;
+;	Assemble and link:	M80 =SYSMOVE
+;				GEN SYSMOVE.COM
+;
+; Edit History:
+;
+;12/24/26 jrl	Created SYSMOVE
+;
+	.Z80
+	NAME	('SYSMOV')
+;
+BDOS	EQU	5
+FCB1	EQU	5CH
+FCB2	EQU	6CH
+TOP	EQU	0F8EDH			; DSKWBW's HBIOS bounce buffer
+OSLEND	EQU	2E00H			; OSLOAD runs at 0100H-2E00H
+STBLEN	EQU	14
+;
+	CSEG
+;
+START:	LD	SP,STACK
+	LD	HL,FCB2			; keep the second name
+	LD	DE,OFCB
+	LD	BC,12
+	LDIR
+	LD	A,(FCB1+1)
+	CP	' '
+	JP	Z,USAGE
+	LD	A,(OFCB+1)
+	CP	' '
+	JP	Z,USAGE
+;
+;	Read the file to IBUF
+;
+	XOR	A
+	LD	(FCB1+12),A
+	LD	(FCB1+32),A
+	LD	DE,FCB1
+	LD	C,15			; open
+	CALL	BDOS
+	INC	A
+	LD	DE,MNOIN
+	JP	Z,FAIL
+	LD	DE,IBUF
+RDLOOP:	LD	HL,(6)			; room for this record and the stub?
+	LD	BC,-(128+STBLEN+128)
+	ADD	HL,BC
+	OR	A
+	SBC	HL,DE
+	PUSH	DE
+	LD	DE,MNOMEM
+	JP	C,FAIL
+	POP	DE
+	PUSH	DE
+	LD	C,26			; set DMA
+	CALL	BDOS
+	LD	DE,FCB1
+	LD	C,20			; read
+	CALL	BDOS
+	POP	DE
+	OR	A
+	JR	NZ,RDEOF
+	LD	HL,128
+	ADD	HL,DE
+	EX	DE,HL
+	JR	RDLOOP
+;
+;	DE = end of the data.  Is the whole image there?
+;
+RDEOF:	LD	HL,(ILEN)
+	LD	BC,IMAGE
+	ADD	HL,BC
+	LD	B,D
+	LD	C,E
+	LD	DE,MSHORT
+	JP	C,FAIL			; length runs past FFFF
+	LD	(STUBAD),HL		; the stub goes behind the image
+	SCF
+	SBC	HL,BC			; image end <= data end?
+	JP	NC,FAIL
+;
+;	new load address = (TOP - (length + 17)) and FF00
+;
+	LD	HL,(ILEN)
+	LD	DE,3+STBLEN
+	ADD	HL,DE
+	LD	(NEWLEN),HL
+	EX	DE,HL
+	LD	HL,TOP
+	OR	A
+	SBC	HL,DE
+	LD	DE,MFIT
+	JP	C,FAIL
+	LD	L,0
+	LD	(NEWAD),HL
+	LD	BC,OSLEND
+	PUSH	HL
+	OR	A
+	SBC	HL,BC
+	POP	HL
+	JP	C,FAIL
+	LD	BC,(ILOAD)
+	PUSH	HL
+	SBC	HL,BC
+	POP	HL
+	JP	C,FAIL
+;
+;	The stub
+;
+	INC	HL
+	INC	HL
+	INC	HL			; where the image will be
+	PUSH	HL
+	LD	(STUB+1),HL
+	LD	HL,(ILOAD)
+	LD	(STUB+4),HL
+	LD	(STUB+12),HL
+	LD	HL,(ILEN)
+	LD	(STUB+7),HL
+	POP	DE
+	ADD	HL,DE			; where the stub will be
+	PUSH	HL
+	LD	DE,(STUBAD)
+	LD	HL,STUB
+	LD	BC,STBLEN
+	LDIR
+;
+;	The header, 7 bytes in front of the image (this covers the old one)
+;
+	LD	HL,(NEWAD)
+	LD	(OHEAD),HL
+	LD	HL,(NEWLEN)
+	LD	(OHEAD+2),HL
+	LD	A,0C3H			; JP stub
+	LD	(OHEAD+4),A
+	POP	HL
+	LD	(OHEAD+5),HL
+;
+;	Fill the last record with 1AH.  DE = end of the stub
+;
+	LD	B,128
+FILL:	LD	A,1AH
+	LD	(DE),A
+	INC	DE
+	DJNZ	FILL
+	LD	HL,(NEWLEN)		; records = (length + 4 + 127) / 128
+	LD	DE,4+127
+	ADD	HL,DE
+	ADD	HL,HL
+	LD	L,H
+	LD	H,0
+	RL	H
+	LD	(NREC),HL
+;
+;	Write the output file
+;
+	LD	DE,OFCB
+	LD	C,19			; delete
+	CALL	BDOS
+	LD	DE,OFCB
+	LD	C,22			; make
+	CALL	BDOS
+	INC	A
+	LD	DE,MNOOUT
+	JP	Z,FAIL
+	LD	DE,OHEAD
+WRLOOP:	PUSH	DE
+	LD	C,26
+	CALL	BDOS
+	LD	DE,OFCB
+	LD	C,21			; write
+	CALL	BDOS
+	POP	DE
+	OR	A
+	JR	NZ,WRERR
+	LD	HL,128
+	ADD	HL,DE
+	EX	DE,HL
+	LD	HL,(NREC)
+	DEC	HL
+	LD	(NREC),HL
+	LD	A,H
+	OR	L
+	JR	NZ,WRLOOP
+	LD	DE,OFCB
+	LD	C,16			; close
+	CALL	BDOS
+	INC	A
+	JR	Z,WRERR
+;
+	LD	DE,MLINK
+	CALL	PRINT
+	LD	HL,(STUB+4)
+	CALL	PHEX
+	LD	DE,MLOADS
+	CALL	PRINT
+	LD	HL,(NEWAD)
+	CALL	PHEX
+	LD	DE,MDONE
+	JR	FAIL
+;
+WRERR:	LD	DE,MWRITE
+	JR	FAIL
+USAGE:	LD	DE,MUSAGE
+FAIL:	CALL	PRINT
+	JP	0
+;
+PRINT:	LD	C,9
+	JP	BDOS
+;
+PHEX:	LD	A,H
+	PUSH	HL
+	CALL	PHEX2
+	POP	HL
+	LD	A,L
+PHEX2:	PUSH	AF
+	RRCA
+	RRCA
+	RRCA
+	RRCA
+	CALL	PHEX1
+	POP	AF
+PHEX1:	AND	0FH
+	ADD	A,90H
+	DAA
+	ADC	A,40H
+	DAA
+	LD	E,A
+	LD	C,2
+	JP	BDOS
+;
+STUB:	LD	HL,0			; +1 the image as loaded
+	LD	DE,0			; +4 where it is linked
+	LD	BC,0			; +7 its length
+	LDIR
+	JP	0			; +12 where it is linked
+;
+MUSAGE:	DB	'Use: SYSMOVE infile.SYS outfile.SYS',13,10,'$'
+MNOIN:	DB	'Can''t open input file',13,10,'$'
+MNOMEM:	DB	'Not enough memory',13,10,'$'
+MSHORT:	DB	'Input file is too short',13,10,'$'
+MFIT:	DB	'System is too big to move',13,10,'$'
+MNOOUT:	DB	'Can''t make output file',13,10,'$'
+MWRITE:	DB	'Disk is full',13,10,'$'
+MLINK:	DB	'Linked at $'
+MLOADS:	DB	', loads at $'
+MDONE:	DB	' and moves itself down',13,10,'$'
+;
+STUBAD:	DW	0
+NEWLEN:	DW	0
+NEWAD:	DW	0
+NREC:	DW	0
+OFCB:	DB	0,'           ',0
+	DS	24
+	DS	64
+STACK	EQU	$
+;
+OHEAD:	DS	3			; the output starts here
+IBUF	EQU	$			; the input is read here
+ILOAD	EQU	IBUF
+ILEN	EQU	IBUF+2
+IMAGE	EQU	IBUF+4
+;
+	END	START

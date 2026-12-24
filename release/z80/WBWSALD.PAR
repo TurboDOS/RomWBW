@@ -1,0 +1,11 @@
+;
+; WBWSALD TurboDOS 1.43 OSLOAD.COM for the standalone disk
+;
+; rebuild using:  GEN WBWSALD.COM
+;
+; Slices 0-3 of HBIOS disk unit 2, the same drives A-D as in WBWSA.PAR.
+; The drive OSMASTER.SYS is found on becomes the system disk.
+;
+DSKAST = 02,DSKDRA,12,DSKDRA,22,DSKDRA,32,DSKDRA
+LOADFN = 0,"OSMASTER","SYS"		; OS Image to Load 
+MEMTOP = (0)				; Do not test memory
