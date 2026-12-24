@@ -1,5 +1,5 @@
 ;==========================================================================
-;	TURBODOS 1.43 FOR ROMWBW SBC, STANDALONE
+;	TURBODOS 1.44 FOR ROMWBW SBC, STANDALONE
 ;==========================================================================
 ;
 ; rebuild using: GEN WBWSAB.SYS ;K8000 ;UF8D0  (banked, TPA in bank 1)
