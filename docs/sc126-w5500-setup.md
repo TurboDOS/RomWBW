@@ -1,6 +1,6 @@
-# Setup Guide: WIZnet W5500 + TurboDOS 1.43 on SC126 (RomWBW)
+# Setup Guide: WIZnet W5500 + TurboDOS 1.44 on SC126 (RomWBW)
 
-This guide walks through setting up a real **SC126** (Z8S180) with a **WIZnet W5500** SPI Ethernet module and **RomWBW** to run **TurboDOS 1.43** over Ethernet against `tdfsd` on a Linux host.
+This guide walks through setting up a real **SC126** (Z8S180) with a **WIZnet W5500** SPI Ethernet module and **RomWBW** to run **TurboDOS 1.44** over Ethernet against `tdfsd` on a Linux host.
 
 For driver internals and design notes, see [sc126-w5500.md](sc126-w5500.md).
 
@@ -168,11 +168,11 @@ Copy `WBWLOAD.COM` and `OSETHER.SYS` onto the SC126's `C:` (`IDE0:0`) or `G:` (`
 
 Expected console output:
 ```text
-Copyright 1986, Software 2000, Inc. (24/1261)
+Copyright 1986, Software 2000, Inc.
 A:OSETHER.SYS loading from 8300 to F839, size 753A
 
 Banked: OS bank 8E H, TPA bank 8D H
-TurboDOS 1.43, Copyright 1986, Software 2000, Inc. (24/1261)
+TurboDOS 1.44, (c) 1986 Software 2000, Inc., 2026 Lodden Services, LLC
 Circuit:    , Node:
 0A>
 ```

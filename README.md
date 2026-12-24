@@ -1,7 +1,7 @@
 # RomWBW
 Distribution of TurboDOS for RomWBW based SBCs
 
-TurboDOS 1.43 (Z80) drivers for single-board computers that run
+TurboDOS 1.44 (Z80) drivers for single-board computers that run
 [RomWBW](https://github.com/wwarthen/RomWBW): RC2014, SC126 and the other
 boards it supports. The drivers do all their I/O through RomWBW HBIOS
 calls, so one set of modules works on every RomWBW board.
