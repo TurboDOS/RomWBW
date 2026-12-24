@@ -37,7 +37,10 @@ AUTUSR = 080		; PRIVILEGED USER LOGON
 ;		RETRIEVE A DIRECTORY S1 BYTE OF PSUEDO FILES
 ;		$.DSK AND $.DIR
 ;
-OPNFIL+3D = PATCH
-PATCH     = 0CD,CKSPFN,03E,000,0C2,OCECOM,033,033,0C3,OPNFIL+48
+;  TurboDOS 1.44 has this correction in its FILMGR and must not be
+;  patched. Remove the ";" of the next two lines only for the
+;  STDxxxx.REL files of 1.43:
+;OPNFIL+3D = PATCH
+;PATCH     = 0CD,CKSPFN,03E,000,0C2,OCECOM,033,033,0C3,OPNFIL+48
 ;
 ;	*** END OF SOFTWARE 2000, INC. PATCHES ***

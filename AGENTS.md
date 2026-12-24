@@ -1,6 +1,6 @@
 # AGENTS.md: working on TurboDOS for RomWBW
 
-TurboDOS 1.43 (Z80) drivers for single-board computers that run RomWBW
+TurboDOS 1.44 (Z80) drivers for single-board computers that run RomWBW
 (RC2014, SC126 and the rest). Every driver goes through RomWBW HBIOS calls,
 so one set of modules works on every board. The network master WBWNET adds
 the drives and printer of [tdfsd](https://github.com/TurboDOS/tdfsd), the
@@ -158,6 +158,10 @@ python3 tools/sysmove.py WBWBNK.SYS OSMASTER.SYS
 
 ## Rules and gotchas
 
+* **Patch 1.43-01.** The FILMGR of TurboDOS_Z80 (1.44) has this correction, so
+  its two lines are comments in the `.par` files. Use them only with the
+  `STDxxxx.REL` files of 1986; together with the new FILMGR they give a wrong
+  S1 byte.
 * **Line endings.** `.mac`, `.gen` and `.par` files are CRLF, and must stay
   CRLF: the CP/M tools need them. Markdown and Python files are LF. Check
   with `file` after editing; most editors and tools here write LF.

@@ -41,7 +41,8 @@ emu2, so the DO files are tested with every image.
 ## 1.43 and 1.44
 
 The texts on the image are those of 1.44. `pkg/` and `cmds/` of TurboDOS_Z80
-are used when they exist, and patch 1.43-01 is left out of the `.PAR` files on
-the image when `FILMGR.MAC` has that fix, as in 1.44.
+are used when they exist. The `.par` files have patch 1.43-01 commented out,
+because `FILMGR.MAC` of 1.44 has that fix; the script also leaves it out when a
+`.par` file still has it.
 
 The released image is `images/turbodos-1.44-z80-simh.zip` in TurboDOS_Z80.
