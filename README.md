@@ -25,6 +25,7 @@ calls, so one set of modules works on every RomWBW board.
 | `wbwbnk.gen/.par` | The same network master, banked: about 61K TPA instead of 31K |
 | `w55net.gen/.par`, `w55bnk.gen/.par` | WBWNET and WBWBNK for an SC126 with a W5500: CKTW55 instead of CKTWBW |
 | `tools/sysmove.py` | Makes a banked .SYS file loadable by OSLOAD, see below |
+| `release/` | Standalone release image: boots by itself, holds all sources and rebuilds itself ([README](release/README.md)) |
 | `docs/sc126-w5500.md` | Phase 2: a W5500 Ethernet module on the SC126 (CKTW55) |
 | `docs/simh-test.md`, `docs/simh/` | Running WBWNET against tdfsd in SIMH AltairZ80 |
 

@@ -1,0 +1,275 @@
+	TITLE	WBWBOOT - put OSLOAD.COM in the boot tracks of a RomWBW slice
+;
+;	WBWBOOT.MAC
+;	Lodden Services, LLC
+;
+;	WBWBOOT OSLOAD.COM su
+;
+;	su is the disk as in DSKAST: low digit = HBIOS disk unit, high digit
+;	= slice, so 02 is slice 0 of unit 2.  The RomWBW boot loader then
+;	starts the TurboDOS loader directly ("2" at its Boot prompt).
+;
+;	Only for hd1k slices, which keep 16K of boot tracks in front of the
+;	files.  TurboDOS's own BOOT command can't do this, because DSKWBW
+;	doesn't show the boot tracks.
+;
+;	Boot tracks as RomWBW wants them: sector 2 holds the boot record in
+;	its last 128 bytes, the program follows from sector 3.  The entry
+;	point is a stub behind OSLOAD that clears the default FCB and the
+;	command tail in page zero, because OSLOAD looks there for a name.
+;
+;	Assemble and link:	M80 =WBWBOOT
+;				GEN WBWBOOT.COM
+;
+; Edit History:
+;
+;12/24/26 jrl	Created WBWBOOT
+;
+	.Z80
+	NAME	('WBWBOO')
+;
+BDOS	EQU	5
+FCB1	EQU	5CH
+FCB2	EQU	6CH
+HBIOS	EQU	0FFF0H
+CURBNK	EQU	0FFE0H			; HBIOS: current bank
+MIDH1K	EQU	10			; media id of an hd1k disk
+BUFSEC	EQU	30			; boot record + 29 sectors
+STBLEN	EQU	27
+;
+	CSEG
+;
+START:	LD	SP,STACK
+	LD	A,(FCB1+1)
+	CP	' '
+	JP	Z,USAGE
+	LD	HL,FCB2+1		; two hex digits
+	CALL	HEX
+	JP	C,USAGE
+	RLCA
+	RLCA
+	RLCA
+	RLCA
+	LD	B,A
+	CALL	HEX
+	JP	C,USAGE
+	OR	B
+	LD	(DISK),A
+	LD	A,(HL)
+	CP	' '
+	JP	NZ,USAGE
+;
+;	Enough memory for the buffer?
+;
+	LD	HL,(6)
+	LD	DE,BUFEND
+	OR	A
+	SBC	HL,DE
+	LD	DE,MNOMEM
+	JP	C,FAIL
+;
+	LD	HL,BUF
+	LD	DE,BUF+1
+	LD	BC,BUFSEC*512-1
+	LD	(HL),0
+	LDIR
+;
+;	Read the loader behind the boot record
+;
+	XOR	A
+	LD	(FCB1+12),A
+	LD	(FCB1+32),A
+	LD	DE,FCB1
+	LD	C,15			; open
+	CALL	BDOS
+	INC	A
+	LD	DE,MNOIN
+	JP	Z,FAIL
+	LD	DE,PROG
+RDLOOP:	LD	HL,BUFEND-128-STBLEN	; room for the record and the stub?
+	OR	A
+	SBC	HL,DE
+	PUSH	DE
+	LD	DE,MBIG
+	JP	C,FAIL
+	POP	DE
+	PUSH	DE
+	LD	C,26			; set DMA
+	CALL	BDOS
+	LD	DE,FCB1
+	LD	C,20			; read
+	CALL	BDOS
+	POP	DE
+	OR	A
+	JR	NZ,RDEOF
+	LD	HL,128
+	ADD	HL,DE
+	EX	DE,HL
+	JR	RDLOOP
+RDEOF:	PUSH	DE
+	LD	HL,STUB
+	LD	BC,STBLEN
+	LDIR
+	LD	(PEND),DE
+	POP	HL
+	LD	DE,PROG-100H		; addresses as loaded at 100H
+	OR	A
+	SBC	HL,DE
+	LD	(RENT),HL
+	LD	HL,(PEND)
+	OR	A
+	SBC	HL,DE
+	LD	(REND),HL
+;
+;	The boot record
+;
+	LD	HL,0A55AH		; signature
+	LD	(BUF+384),HL
+	LD	HL,RTAIL
+	LD	DE,BUF+512-32
+	LD	BC,32
+	LDIR
+;
+;	Where is the slice?
+;
+	LD	A,(DISK)
+	AND	0FH
+	LD	D,A			; unit
+	LD	A,(DISK)
+	RRCA
+	RRCA
+	RRCA
+	RRCA
+	AND	0FH
+	LD	E,A			; slice
+	LD	B,0E0H			; EXT_SLICE
+	CALL	HBIOS
+	OR	A
+	JR	NZ,NOTHD
+	LD	A,C
+	CP	MIDH1K
+	JR	Z,ISHD
+NOTHD:	LD	DE,MNOTHD
+	JP	FAIL
+ISHD:	LD	BC,2			; from sector 2
+	ADD	HL,BC
+	JR	NC,ISHD1
+	INC	DE
+ISHD1:	LD	(LBA),HL
+	LD	(LBA+2),DE
+;
+;	Write sector by sector
+;
+	LD	HL,BUF
+WRLOOP:	LD	(DMA),HL
+	LD	HL,(LBA)
+	LD	DE,(LBA+2)
+	SET	7,D			; LBA addressing
+	LD	A,(DISK)
+	AND	0FH
+	LD	C,A
+	PUSH	BC
+	LD	B,12H			; DIOSEEK
+	CALL	HBIOS
+	POP	BC
+	OR	A
+	JR	NZ,WRERR
+	LD	A,(CURBNK)
+	LD	D,A
+	LD	E,1
+	LD	HL,(DMA)
+	LD	B,14H			; DIOWRITE
+	CALL	HBIOS
+	OR	A
+	JR	NZ,WRERR
+	LD	HL,(LBA)
+	INC	HL
+	LD	(LBA),HL
+	LD	A,H
+	OR	L
+	JR	NZ,WRNEXT
+	LD	HL,(LBA+2)
+	INC	HL
+	LD	(LBA+2),HL
+WRNEXT:	LD	HL,(DMA)
+	LD	DE,512
+	ADD	HL,DE
+	LD	DE,(PEND)		; all written?
+	PUSH	HL
+	OR	A
+	SBC	HL,DE
+	POP	HL
+	JR	C,WRLOOP
+	LD	DE,MDONE
+	JR	FAIL
+;
+WRERR:	LD	DE,MWRITE
+	JR	FAIL
+USAGE:	LD	DE,MUSAGE
+FAIL:	LD	C,9
+	CALL	BDOS
+	JP	0
+;
+;	Hex digit at HL to A, carry set if it is none
+;
+HEX:	LD	A,(HL)
+	INC	HL
+	SUB	'0'
+	RET	C
+	CP	10
+	CCF
+	RET	NC
+	SUB	7
+	CP	10
+	RET	C
+	CP	16
+	CCF
+	RET
+;
+;	Runs behind OSLOAD: clear the default FCB and the command tail
+;
+STUB:	LD	HL,FCB1
+	LD	(HL),0
+	INC	HL
+	LD	B,11
+	DB	36H,' ',23H		; LD (HL),' '  INC HL
+	DB	10H,-5			; DJNZ
+	LD	B,20
+	DB	36H,0,23H		; LD (HL),0  INC HL
+	DB	10H,-5			; DJNZ
+	XOR	A
+	LD	(80H),A
+	JP	100H
+;
+;	Last 32 bytes of the boot record
+;
+RTAIL:	DB	0			; not write protected
+	DW	0			; updates
+	DB	1,43H,0,0		; version
+	DB	'TurboDOS Z80    $'
+	DW	0
+	DW	100H			; load address
+REND:	DW	0			; end
+RENT:	DW	0			; entry
+;
+MUSAGE:	DB	'Use: WBWBOOT OSLOAD.COM su',13,10
+	DB	's = slice, u = HBIOS disk unit, as in DSKAST: 02',13,10,'$'
+MNOIN:	DB	'Can''t open input file',13,10,'$'
+MNOMEM:	DB	'Not enough memory',13,10,'$'
+MBIG:	DB	'File is too big for the boot tracks',13,10,'$'
+MNOTHD:	DB	'Not an hd1k disk slice',13,10,'$'
+MWRITE:	DB	'Can''t write boot tracks',13,10,'$'
+MDONE:	DB	'Boot tracks written',13,10,'$'
+;
+DISK:	DB	0
+LBA:	DW	0,0
+DMA:	DW	0
+PEND:	DW	0
+	DS	64
+STACK	EQU	$
+;
+BUF	EQU	$			; boot record
+PROG	EQU	BUF+512
+BUFEND	EQU	BUF+BUFSEC*512
+;
+	END	START

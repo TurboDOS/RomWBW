@@ -125,7 +125,9 @@ shipped system does what the manuals describe.
 
 ## Build and test
 
-There is no build script in this repository. The modules are assembled
+`release/mkz80.sh` builds every module and system and puts them, with all
+sources, on a bootable SIMH disk (release/README.md); `release/imgtest.py`
+rebuilds everything inside that disk and compares. By hand, the modules are assembled
 with Microsoft M80 and linked with TurboDOS GEN, both Z80 programs, run on
 Linux under emu2 with `TZ80.CMD` (see Related repositories). The Z80
 distribution (RELs, M80, GEN, DREQUATE and the Z180 includes) is in
