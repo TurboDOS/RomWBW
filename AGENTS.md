@@ -103,6 +103,70 @@ What to read:
 The module sources in TurboDOS86 (8086) and TurboDOS_Z80 show how the
 shipped system does what the manuals describe.
 
+## Driver rules (required)
+
+These rules apply to every TurboDOS driver and every system build
+(`.GEN`/`.PAR`), Z80 and 8086. Load the `turbodos-drivers` skill
+(`.claude/skills/turbodos-drivers/`) before you write or change a driver: it
+has the details and the checklist. ZIG is the Z80 Implementor's Guide, IIG
+the 8086 one, both in TurboDOS86 `docs/manuals/`.
+
+**John's rules**
+
+1. **Follow the guides as closely as possible.** Do what the guide and its
+   sample drivers (ZIG appendix A, IIG appendix B) do, not what another
+   system does.
+2. **One driver per device type, each in its own module.** No omnibus
+   driver for several kinds of disk. Code that several drivers share, such
+   as bank copies, can go in one small common module. The `.GEN` and `.PAR`
+   files must show which driver serves which drive, console, printer and
+   circuit (DSKAST, CONAST, PTRAST, CKTAST). ZIG5/IIG5 "General Notes",
+   ZIG2/IIG2 "Patch Points".
+3. **One-time setup code goes in the init segment** (`?INIT?` in M80), so
+   that the resident system, and bank 0 of a banked system, keeps as much
+   free memory as possible. Code that runs again later, such as setup after
+   a disk change, stays resident. ZIG5 "Initialization", ZIG4 "?INIT?
+   Segment". The 8086 guide has no init segment.
+4. **Load with the standard loader**, OSLOAD (STDLOADR, ZIG1/IIG1 "TurboDOS
+   Loader", ZIG2/IIG2 "Sysgen Procedure"), not with a loader of our own.
+   Where a CP/M that starts TurboDOS already has an OSLOAD, give ours
+   another name: TDLOAD on the Min-eZ.
+5. **A system started from CP/M matches CP/M**: the same drive letters, and
+   the BIOS's own memory sizing (RAM disk size and place), read at start-up
+   instead of fixed in the `.PAR` file.
+6. **Slave reset and download belong in the circuit driver**, as in MCNCPS.
+   ZIG5/IIG5 "Network Driver".
+
+**From the guides**
+
+* Entry points: `CONDR@`, `LSTDR@`, `DSKDR@`, `CKTDR@` (M80) or `CONDR_`
+  ... (TASM), which GEN/TLINK turn into `CONDRA`, `DSKDRB` and so on, and
+  `HDWNIT::` for initialisation. ZIG5/IIG5 "General Notes",
+  "Initialization".
+* Registers: preserve the stack, X and Y (Z80); CS, DS, SS, SP, SI and DI
+  (8086). ZIG5/IIG5 "General Notes".
+* HDWNIT runs with interrupts off and must not enable them or call WAIT# or
+  DELAY#. ZIG5/IIG5 "Initialization".
+* Wait with WAIT#/SIGNAL#, DELAY# or a poll routine, "never by spinning in a
+  loop". ZIG4/IIG4 "Task Dispatching", "Poll Routines".
+* Interrupts: Z80 handlers use INTSTK#/INTSP# and exit with EI/RETI; 8086
+  handlers call GETSDS# first and exit with IRET. Only the clock interrupt
+  exits through ISRXIT#, at most about 60 times a second. ZIG4/IIG4
+  "Interrupt Service", ZIG5/IIG5 "Clock Driver".
+* Banked Z80 systems: SELBNK in `?BANK?`, keeping every register but A;
+  interrupt handlers work in either bank; DMA only into or out of bank 0.
+  ZIG5 "Bank-Select Driver".
+* 8086 since 1.43: code under `LOC Code#`, data under `LOC Data#`, the poll
+  linkage in the data segment with a third word for the routine, and never
+  assume CS = DS. A MEMTBL is required. IIG1 "Memory Model", IIG4 "Poll
+  Routines", IIG5 "Memory Table".
+* Never store into an external that may be undefined. ZIG4/IIG4 "Undefined
+  External References".
+
+Where hardware forces an exception, write down what and why in the driver
+header, the README and the pull request. If a rule here and existing code
+disagree, tell John before you pick one.
+
 ## Layout
 
 | Path | What it is |
@@ -219,6 +283,7 @@ All in the TurboDOS GitHub organisation:
 | [tpcnet](https://github.com/TurboDOS/tpcnet) | DOS clients of tdfsd over a packet driver: TPCRDR (INT 2Fh redirector) and TURBOPC.DRV |
 | [emu2-cpm86-TurboDOS](https://github.com/TurboDOS/emu2-cpm86-TurboDOS) | CP/M-86 emulator with TurboDOS T-functions; runs TASM, TLINK, PACKAGE, and Z80 tools (M80, GEN) under TZ80.CMD |
 | [TurboDOS86](https://github.com/TurboDOS/TurboDOS86) | TurboDOS 8086 1.43 OS module sources (.A), verified against the shipped .O files |
+| [TurboDOS_Z80](https://github.com/TurboDOS/TurboDOS_Z80) | TurboDOS Z80 1.44 OS module sources (.MAC), verified against the shipped .REL files, and the Min-eZ (eZ80) drivers |
 
 How they depend on each other:
 
