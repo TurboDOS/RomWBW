@@ -364,7 +364,7 @@ SEND:	LD	HL,4			; skip the linkage
 	LD	A,(HL)			; MSGLEN
 	OR	A
 	RET	Z			; 0: recovery done, nothing to send
-	LD	(TXMSG),HL
+	PUSH	HL
 	CALL	GETTIK			; wait up to 3 s for the peer
 	LD	(TXSTRT),HL
 SD.PU:	LD	A,(PEERUP)		; and for our node: NETREQ stamps
@@ -381,11 +381,13 @@ SD.PW:	LD	DE,(TXSTRT)
 	JR	SD.PU
 SD.TO:	LD	A,(PEERUP)		; time is up: no peer, no send
 	OR	A
-	JP	Z,SNDF0
+	JP	Z,SD.NP
 	LD	A,0FFH			; no node given: stay a private link
 	LD	(NODEOK),A
 SD.UP:	LD	HL,TXMX
 	CALL	WAIT##
+	POP	HL
+	LD	(TXMSG),HL		; set only while holding TXMX
 	XOR	A
 	LD	(TRIES),A
 SNDTX:	XOR	A
@@ -423,6 +425,8 @@ ST.RT:	LD	HL,TRIES
 SNDF0:	LD	DE,(PEERAD)
 	LD	A,0FFH
 	RET
+SD.NP:	POP	HL			; no peer
+	JR	SNDF0
 ST.OK:	LD	A,(TXSEQ)
 	XOR	1
 	LD	(TXSEQ),A
