@@ -136,9 +136,10 @@ PEERAD::DW	0101H			; patch: address of tdfsd
 HELPL:	DB	3,0			; HELLO payload: version 3, flags
 HELNOD::DW	0100H			; patch: our address in HELLO;
 					; 0100H = ask tdfsd for a node
+MYBOOT:	DW	0,0			; our boot id; HELLO sends the 8 bytes
+					; from HELPL: keep them together
 NODEOK:	DB	0			; 0FFH = our node is settled
 CRASHN:	DW	0			; node to report crashed, 0 = tdfsd
-MYBOOT:	DW	0,0			; our boot id
 ;
 RXSPH:	DW	0			; message-received semaphore
 	DW	RXSPH+2
