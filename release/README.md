@@ -45,4 +45,4 @@ are used when they exist. The `.par` files have patch 1.43-01 commented out,
 because `FILMGR.MAC` has that fix; the script also leaves it out when a
 `.par` file still has it.
 
-The released image is `images/turbodos-1.44-z80-simh.zip` in TurboDOS_Z80.
+The released image is `images/turbodos-1.45-z80-simh.zip` in TurboDOS_Z80.
