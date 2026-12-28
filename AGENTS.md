@@ -272,6 +272,63 @@ python3 tools/sysmove.py WBWBNK.SYS OSMASTER.SYS
 * Update README.md (and docs/ when testing changes) when a module, a patch
   point or the build changes.
 
+## Nightly and stable systems (required)
+
+John (2026-12-28): the systems built from these repositories come in two
+kinds, so that none of them falls behind and visitors only get tested
+builds.
+
+* **Nightly: the lab** on nexus2 follows the default branch of every
+  repository. It is rebuilt from them every night and checked with
+  `./lab test`.
+* **Stable: everything else.** The live demo, the board zips, the release
+  images, pxe01's images and floppies, turbodos01, `tdfsd-member` on the
+  Pi, the boards themselves and the published manuals change only at a
+  release that John tags (`v1.44`, then `v1.44.1` and so on).
+
+**Nightly**
+
+1. A nightly job on nexus2 pulls each default branch, rebuilds the lab
+   machines the new commits reach (table below), runs `./lab test`, and
+   reports the result. It keeps the build it replaces, as
+   `work/lab-before-<commit>/RESTORE.txt` does, and puts it back if the test
+   fails. Until that job exists, the agent that merges a source pull request
+   rebuilds and tests the lab machines by hand instead.
+2. A failed nightly is a bug in the default branch: fix it with a pull
+   request, as any other.
+3. The lab's pcsmp-fat: check for Telnet and VNC users before a restart. If
+   someone is connected, leave it for the next night (the job) or ask John
+   (by hand).
+4. After a new tdfsd binary in the lab, John reruns `setcap` with sudo. The
+   nightly job leaves the running tdfsd alone until he has.
+
+**Stable**
+
+1. Only when John tags a release, build every stable system from that tag,
+   not from the default branch, and test each as its README says.
+2. Files in git (the zips and images) go into a follow-up pull request.
+   Every version stays in the history, so they change only at a release.
+   Copy them to `/mnt/project-files/` as well, beside the copies that are
+   already there.
+3. Running machines get the new build only then. First keep what you
+   replace, and say where the copy is.
+4. Proxmox only through proxmox-iac, never by hand. Files on a board's own
+   disk (the Min-eZ's M:, the Agon's SD card) need John's yes each time.
+5. If a session can't reach a machine (nexus2, the Pi, a board), say so and
+   list what is still to be updated.
+
+| Source | Nightly (the lab) | Stable (at a release) |
+|---|---|---|
+| tdfsd `src/` | the lab's tdfsd | `tdfsd-member` on the Pi |
+| tdfsd `turbodos/`, `boot/` | x86-1 to x86-3, the pcsmp machines | the live demo, the pcsmp image (`pcsmp/build.sh` takes `CONANS.A`), pxe01's images, turbodos01 |
+| RomWBW | z80-1 to z80-3, sc126-1 (`./lab build z80`, `sc126`) | `turbodos-1.44-z80-simh.zip` in TurboDOS_Z80 `images/` (`release/mkz80.sh`) |
+| TurboDOS86 OS modules, `pcsmp/`, `tools/` | pcsmp, pcsmp-fat, smp, smp-sa, the x86 slaves | the live demo (`live-demo/`), `images/turbodos-1.44-pcsmp.zip` (`release/mkpcsmp.sh`), the SMP PCs that pxe01 boots, turbodos01 |
+| TurboDOS86 `docs/manuals/` | none | the manuals in the live demo, the published manuals on nexus2 (`/home/jrl/turbodos_docs`) |
+| TurboDOS_Z80 OS modules, `cmds/` | every Z80 machine in the lab | the Z80 SIMH image, the Min-eZ and Agon zips, the Z80 part of the pcsmp image, the Min-eZ, the Agon |
+| TurboDOS_Z80 `Min-Ez/`, `Agon/` | none (the boards are not in the lab) | that board's zip, that board (John's yes for its disk) |
+| tpcnet | the dos-1 and fdos-1 floppies | the live demo (TPCRDR, and CKTRDR built from `tpcrdr.asm`), pxe01's floppies, turbodos01 |
+| emu2-cpm86-TurboDOS | the lab's tools (`./lab build tools`) | none: it builds the others |
+
 ## Related repositories
 
 All in the TurboDOS GitHub organisation:
