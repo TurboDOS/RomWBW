@@ -1,6 +1,6 @@
 # AGENTS.md: working on TurboDOS for RomWBW
 
-TurboDOS 1.44 (Z80) drivers for single-board computers that run RomWBW
+TurboDOS 1.45 (Z80) drivers for single-board computers that run RomWBW
 (RC2014, SC126 and the rest). Every driver goes through RomWBW HBIOS calls,
 so one set of modules works on every board. The network master WBWNET adds
 the drives and printer of [tdfsd](https://github.com/TurboDOS/tdfsd), the
@@ -284,7 +284,7 @@ builds.
 * **Stable: everything else.** The live demo, the board zips, the release
   images, pxe01's images and floppies, turbodos01, `tdfsd-member` on the
   Pi, the boards themselves and the published manuals change only at a
-  release that John tags (`v1.44`, then `v1.44.1` and so on).
+  release that John tags (`v1.44`, `v1.45` and so on).
 
 **Nightly**
 
@@ -321,8 +321,8 @@ builds.
 |---|---|---|
 | tdfsd `src/` | the lab's tdfsd | `tdfsd-member` on the Pi |
 | tdfsd `turbodos/`, `boot/` | x86-1 to x86-3, the pcsmp machines | the live demo, the pcsmp image (`pcsmp/build.sh` takes `CONANS.A`), pxe01's images, turbodos01 |
-| RomWBW | z80-1 to z80-3, sc126-1 (`./lab build z80`, `sc126`) | `turbodos-1.44-z80-simh.zip` in TurboDOS_Z80 `images/` (`release/mkz80.sh`) |
-| TurboDOS86 OS modules, `pcsmp/`, `tools/` | pcsmp, pcsmp-fat, smp, smp-sa, the x86 slaves | the live demo (`live-demo/`), `images/turbodos-1.44-pcsmp.zip` (`release/mkpcsmp.sh`), the SMP PCs that pxe01 boots, turbodos01 |
+| RomWBW | z80-1 to z80-3, sc126-1 (`./lab build z80`, `sc126`) | `turbodos-VERSION-z80-simh.zip` in TurboDOS_Z80 `images/` (`release/mkz80.sh`) |
+| TurboDOS86 OS modules, `pcsmp/`, `tools/` | pcsmp, pcsmp-fat, smp, smp-sa, the x86 slaves | the live demo (`live-demo/`), `images/turbodos-VERSION-pcsmp.zip` (`release/mkpcsmp.sh`), the SMP PCs that pxe01 boots, turbodos01 |
 | TurboDOS86 `docs/manuals/` | none | the manuals in the live demo, the published manuals on nexus2 (`/home/jrl/turbodos_docs`) |
 | TurboDOS_Z80 OS modules, `cmds/` | every Z80 machine in the lab | the Z80 SIMH image, the Min-eZ and Agon zips, the Z80 part of the pcsmp image, the Min-eZ, the Agon |
 | TurboDOS_Z80 `Min-Ez/`, `Agon/` | none (the boards are not in the lab) | that board's zip, that board (John's yes for its disk) |
@@ -336,11 +336,11 @@ All in the TurboDOS GitHub organisation:
 | Repository | What it is |
 |---|---|
 | [tdfsd](https://github.com/TurboDOS/tdfsd) | Linux file server: node 0x0101, the link protocol, the 8086 drivers (CKTSER, CKTNE2, CKTVIO) and boot loaders |
-| [RomWBW](https://github.com/TurboDOS/RomWBW) | Z80 TurboDOS 1.43 drivers for RomWBW boards (M80), incl. CKTWBW (serial) and CKTW55 (W5500) to tdfsd |
+| [RomWBW](https://github.com/TurboDOS/RomWBW) | Z80 TurboDOS drivers for RomWBW boards (M80), incl. CKTWBW (serial) and CKTW55 (W5500) to tdfsd |
 | [tpcnet](https://github.com/TurboDOS/tpcnet) | DOS clients of tdfsd over a packet driver: TPCRDR (INT 2Fh redirector) and TURBOPC.DRV |
 | [emu2-cpm86-TurboDOS](https://github.com/TurboDOS/emu2-cpm86-TurboDOS) | CP/M-86 emulator with TurboDOS T-functions; runs TASM, TLINK, PACKAGE, and Z80 tools (M80, GEN) under TZ80.CMD |
-| [TurboDOS86](https://github.com/TurboDOS/TurboDOS86) | TurboDOS 8086 1.43 OS module sources (.A), verified against the shipped .O files |
-| [TurboDOS_Z80](https://github.com/TurboDOS/TurboDOS_Z80) | TurboDOS Z80 1.44 OS module sources (.MAC), verified against the shipped .REL files, and the Min-eZ (eZ80) drivers |
+| [TurboDOS86](https://github.com/TurboDOS/TurboDOS86) | TurboDOS 8086 OS module sources (.A), verified against the shipped .O files |
+| [TurboDOS_Z80](https://github.com/TurboDOS/TurboDOS_Z80) | TurboDOS Z80 OS module sources (.MAC), verified against the shipped .REL files, and the Min-eZ (eZ80) drivers |
 
 How they depend on each other:
 
