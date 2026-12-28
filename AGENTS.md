@@ -272,6 +272,47 @@ python3 tools/sysmove.py WBWBNK.SYS OSMASTER.SYS
 * Update README.md (and docs/ when testing changes) when a module, a patch
   point or the build changes.
 
+## Update the demo and live systems after a merge (required)
+
+John (2026-12-28): when a pull request that changes source is approved,
+the demo systems and the live systems built from that source are updated
+too, so that none of them falls behind the repositories. "Demo" means the
+live demo, the board zips and the release images. "Live" means the lab and
+turbodos01.
+
+1. **When.** Once John has approved the pull request and it is merged,
+   rebuild from the merged default branch every system in the table below
+   that the change reaches, and test each one as its README says. A change
+   that reaches no built file (a test or a note only) needs nothing.
+2. **Demo systems are files in git.** Rebuild them and put them in a
+   follow-up pull request. Copy them to `/mnt/project-files/` as well, beside
+   the copies that are already there.
+3. **Live systems are running machines.** Install the new build there.
+   First keep what you replace, as the lab does in
+   `work/lab-before-<commit>/RESTORE.txt`, and say where the copy is.
+4. **The standing limits still hold.**
+   * Proxmox only through proxmox-iac, never by hand.
+   * Files on a board's own disk (the Min-eZ's M:, the Agon's SD card) need
+     John's yes each time.
+   * The lab's pcsmp-fat: before a restart, check for Telnet and VNC users
+     and ask John if someone is connected.
+   * After a new tdfsd binary in the lab, John reruns `setcap` with sudo.
+5. **Say what is left.** If a session can't reach a machine (nexus2, the
+   Pi, a board), say so in the pull request and the thread, and list what
+   is still to be updated.
+
+| Source | Demo systems | Live systems |
+|---|---|---|
+| tdfsd `src/` | none (the demo talks to a tdfsd but holds none) | tdfsd in the lab, and `tdfsd-member` on the Pi (Min-eZ, Agon) |
+| tdfsd `turbodos/`, `boot/` | the live demo and the pcsmp image (`pcsmp/build.sh` takes `CONANS.A`) | the lab's 8086 slaves x86-1 to x86-3 and pcsmp machines, pxe01's images, turbodos01 |
+| RomWBW | `turbodos-1.44-z80-simh.zip` in TurboDOS_Z80 `images/` (`release/mkz80.sh`) | the lab's z80-1 to z80-3 and sc126-1 (`./lab build z80`, `sc126`) |
+| TurboDOS86 OS modules, `pcsmp/`, `tools/` | the live demo (`live-demo/`), `images/turbodos-1.44-pcsmp.zip` (`release/mkpcsmp.sh`) | the lab's pcsmp, pcsmp-fat, smp, smp-sa and x86 slaves, the SMP PCs that pxe01 boots, turbodos01 |
+| TurboDOS86 `docs/manuals/` | the manuals in the live demo | the published manuals on nexus2 (`/home/jrl/turbodos_docs`) |
+| TurboDOS_Z80 OS modules, `cmds/` | the Z80 SIMH image, the Min-eZ and Agon zips, the Z80 part of the pcsmp image | every Z80 system: the lab's Z80 machines, the Min-eZ, the Agon |
+| TurboDOS_Z80 `Min-Ez/`, `Agon/` | that board's zip | that board (John's yes for its disk) |
+| tpcnet | the live demo (TPCRDR, and CKTRDR built from `tpcrdr.asm`) | the lab's dos-1 and fdos-1 floppies, pxe01's floppies, turbodos01 |
+| emu2-cpm86-TurboDOS | none: it builds the others | the lab's tools (`./lab build tools`) |
+
 ## Related repositories
 
 All in the TurboDOS GitHub organisation:
