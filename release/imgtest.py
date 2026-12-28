@@ -58,7 +58,7 @@ for line in ('B:', '3:', 'DELETE *.REL ;N', '4:', 'DELETE *.REL ;N', 'DELETE *.S
 t = time.time()
 out = cmd(p, 'DO REBUILD', 'SYSMOVE W55BNK.SYS', 300)
 print(f'DO REBUILD: {time.time() - t:.0f} s, {len(re.findall("No  Fatal", out))} modules without errors')
-cmd(p, 'DO INSTALL', 'WBWBOOT WBWSALD.COM 02')
+cmd(p, 'DO INSTALL', r'COPY 3:DIR\.COM 0A:')    # the last line that mkz80.sh adds to INSTALL.DO
 stop(p)
 p = start()
 print(cmd(p, 'DIR A:*.SYS'))
