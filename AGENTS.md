@@ -293,8 +293,9 @@ builds.
    machines the new commits reach (table below), runs `./lab test`, and
    reports the result. It keeps the build it replaces, as
    `work/lab-before-<commit>/RESTORE.txt` does, and puts it back if the test
-   fails. Until that job exists, the agent that merges a source pull request
-   rebuilds and tests the lab machines by hand instead.
+   fails. The job runs at 04:00 (`nightly/nightly.py` in the lab, see "The
+   nightly update" in its README), so don't rebuild the lab by hand after a
+   merge. `./lab nightly` shows the last result.
 2. A failed nightly is a bug in the default branch: fix it with a pull
    request, as any other.
 3. The lab's pcsmp-fat: check for Telnet and VNC users before a restart. If
